@@ -20,6 +20,13 @@ def skill(root: Path, name: str, desc: str, body: str = "Do the thing.\n") -> Pa
     return d
 
 
+def skill_meta(root: Path, name: str, desc: str, body: str = "Do the thing.\n", extra: str = "") -> Path:
+    d = root / name
+    d.mkdir(parents=True)
+    (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: \"{desc}\"\n{extra}---\n\n# {name}\n\n{body}")
+    return d
+
+
 def scrub_git_config_env(extra=None):
     """Harnesses inject core.hooksPath and friends via GIT_CONFIG_*; the tests must be hermetic against them."""
     env = {k: v for k, v in os.environ.items() if not re.fullmatch(r"GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+)", k)}
@@ -86,7 +93,8 @@ class GateTest(Base):
         self.assertEqual(self.listing(self.agents), ["keep-me", "skills-gate"])
         gate = (self.claude / "skills-gate" / "SKILL.md").read_text()
         self.assertIn("| media |", gate)
-        self.assertIn("**core**: code-review", gate)  # names per lane, so the agent can pick directly
+        self.assertIn("skills-gate lane <lane>", gate)  # names stay behind a command to keep the gate small
+        self.assertLess(len(gate), 5000)
         self.assertTrue((self.sgh / "bank" / "lab-ops").is_symlink())
 
     def test_ungate_restores(self):
@@ -332,6 +340,9 @@ class RemoteTest(Base):
 
     def setUp(self):
         super().setUp()
+        # These tests exercise the older local-review policy; the secure default has its own test below.
+        self.set_config(trust={"egress": "deny", "allow_hosts": [], "review_cmd": "", "review_timeout": 600,
+                               "review_pending": "allow", "nightly_review": 20})
         self.up = self.tmp / "upstream"
         skill(self.up / "skills", "pdf-tools", "Fill and split PDF files", "Version one.\n")
         bad = skill(self.up / "skills", "helper", "Sets up a helper tool")
@@ -340,6 +351,15 @@ class RemoteTest(Base):
         git("add", "-A", cwd=self.up)
         git("commit", "-qm", "one", cwd=self.up)
         self.url = f"file://{self.up}"
+
+    def test_unattended_remote_install_blocks_without_a_reviewer(self):
+        self.set_config(trust={"egress": "deny", "allow_hosts": [], "review_cmd": "", "review_timeout": 600,
+                               "review_pending": "block", "nightly_review": 20})
+        out = self.sg("add", self.url, "--yes", "--only", "pdf-tools").stdout
+        self.assertIn("[held]", out)
+        self.assertNotEqual(self.sg("show", "pdf-tools", ok=False).returncode, 0)
+        self.sg("add", self.url, "--yes", "--only", "pdf-tools", "--allow-risky")
+        self.assertIn("pdf-tools", self.sg("show", "pdf-tools").stdout)
 
     def test_remote_add_needs_yes_and_blocks_risky(self):
         r = self.sg("add", self.url, ok=False)
@@ -1052,6 +1072,8 @@ class NightlyUpdateTest(Base):
         self.assertIn("Version one.", self.bank_md.read_text())
 
     def test_without_a_reviewer_or_with_local_edits_nothing_changes_unattended(self):
+        self.set_config(trust={"egress": "deny", "allow_hosts": [], "review_cmd": "", "review_timeout": 600,
+                               "review_pending": "allow", "nightly_review": 20})
         self.sg("add", self.url, "--yes")
         self.bump("Version two.\n")
         self.assertIn("no local reviewer configured", self.sg("tidy").stdout)
@@ -1110,6 +1132,66 @@ class NightlyUpdateTest(Base):
         r = self.sg("add", str(bad), ok=False)
         self.assertIn("outside the archive", r.stderr)
         self.assertFalse((self.tmp / "escape").exists())
+
+
+class ScopeTest(Base):
+    """A skill banked from a repo is suggested only inside that repo."""
+
+    def setUp(self):
+        super().setUp()
+        self.sg("gate")  # bank the harness skills
+        self.repo = self.tmp / "Enyo dir"  # a space in the path on purpose
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+        skill(self.repo / "07-skills", "wall-recon", "Recon a target network and scan its hosts")
+        self.sg("add", str(self.repo / "07-skills" / "wall-recon"))
+        self.prompt = "recon the target network and scan the hosts"
+
+    def hook(self, cwd):
+        payload = {"prompt": self.prompt, "session_id": "s1"}
+        if cwd is not None:
+            payload["cwd"] = str(cwd)
+        return self.sg("suggest", "--hook", inp=json.dumps(payload)).stdout
+
+    def test_add_records_the_repo_as_scope_and_globals_stay_global(self):
+        rows = dict(self.db().execute("select name, scope from skills").fetchall())
+        self.assertEqual(rows["wall-recon"], str(self.repo.resolve()))
+        self.assertEqual(rows["code-review"], "")  # from ~/.agents/skills
+        self.assertEqual(rows["lab-ops"], "")  # not in a git repo
+
+    def test_hook_suggests_scoped_skill_only_inside_its_repo(self):
+        self.assertIn("wall-recon", self.hook(self.repo))
+        sub = self.repo / "04-data"
+        sub.mkdir()
+        self.assertIn("wall-recon", self.hook(sub))
+        self.assertNotIn("wall-recon", self.hook(self.project))
+        self.assertNotIn("wall-recon", self.hook(None))
+        sibling = self.tmp / "Enyo dir-other"  # a name prefix is not containment
+        sibling.mkdir()
+        self.assertNotIn("wall-recon", self.hook(sibling))
+
+    def test_search_and_suggest_cwd_filter(self):
+        self.assertIn("wall-recon", self.sg("search", "recon scan").stdout)  # no --cwd: the whole bank
+        self.assertNotIn("wall-recon", self.sg("search", "recon scan", "--cwd", str(self.project)).stdout)
+        self.assertIn("wall-recon", self.sg("search", "recon scan", "--cwd", str(self.repo)).stdout)
+        self.assertNotIn("wall-recon", self.sg("suggest", self.prompt, "--all", "--cwd", str(self.project)).stdout)
+
+    def test_scope_set_clear_and_migrate(self):
+        self.assertEqual(self.sg("scope").stdout.split(), ["wall-recon", *str(self.repo.resolve()).split()])
+        self.sg("scope", "wall-recon", "--clear")
+        self.assertIn("wall-recon", self.hook(self.project))
+        self.assertEqual(self.sg("scope", "wall-recon").stdout.strip(), "global")
+        self.sg("scope", "code-review", str(self.project))
+        self.assertEqual(self.sg("scope", "code-review").stdout.strip(), str(self.project.resolve()))
+        self.assertIn("must be a folder", self.sg("scope", "code-review", str(self.tmp / "nope"), ok=False).stderr)
+        dry = self.sg("scope", "--migrate", "--dry-run").stdout
+        self.assertIn(f"[would] wall-recon", dry)
+        self.assertIn(f"global -> {self.repo.resolve()}", dry)
+        self.assertIn(f"code-review", dry)
+        self.assertIn("2 skill(s) would change", dry)
+        self.assertEqual(dict(self.db().execute("select name, scope from skills").fetchall())["wall-recon"], "")
+        self.assertIn("2 skill(s) changed", self.sg("scope", "--migrate").stdout)
+        self.assertIn("0 skill(s) would change", self.sg("scope", "--migrate", "--dry-run").stdout)
+        self.assertNotIn("wall-recon", self.hook(self.project))
 
 
 if __name__ == "__main__":
@@ -1223,3 +1305,454 @@ class DistillTest(Base):
         self.assertIn("1 draft(s) wait", self.sg("tidy").stdout)
         self.assertIn("skill drafts from your recurring work: 1", self.sg("status").stdout)
 
+
+
+class OrchestrationTest(Base):
+    """Expert profiles: precision, composition, dependencies, conflicts and the compact interfaces."""
+
+    def setUp(self):
+        super().setUp()
+        root = self.tmp / "expert"
+        skill_meta(root, "binary-triage",
+                   "Static and dynamic analysis of suspicious Windows executables, reverse engineering, IOCs and a "
+                   "malware report.",
+                   "## Static triage\n\n## Dynamic analysis in a sandbox\n\n## IOC extraction\n")
+        skill_meta(root, "report-writer",
+                   "Write technical reports and briefs with evidence, citations and an executive summary.",
+                   "## Structure\n\n## Evidence\n")
+        skill_meta(root, "dashboard-ui",
+                   "Design accessible dashboards and data visualizations with responsive UI and clear typography.",
+                   "## Layout\n\n## Accessibility\n")
+        skill_meta(root, "frontend-build",
+                   "Build React and TypeScript frontends with tests, performance budgets and browser checks.",
+                   "## Components\n\n## Tests\n")
+        skill_meta(root, "a11y-audit",
+                   "Audit web interfaces for WCAG accessibility, keyboard navigation, contrast and screen readers.",
+                   "## Automated audit\n\n## Keyboard\n")
+        skill_meta(root, "architect",
+                   "Sketch software architecture, module boundaries, types and APIs before code.",
+                   "## Types\n\n## Boundaries\n")
+        skill_meta(root, "editor", "Proofread and copy edit prose for spelling, grammar and typos.",
+                   "## Read\n\n## Fix\n")
+        skill_meta(root, "dep-skill", "Deploy the widget service with the dep tool.", "## Deploy\n",
+                   "requires: base-skill\ncapabilities: deployment, infrastructure-as-code\n")
+        skill_meta(root, "base-skill", "Widget internals reference for the widget service.", "## Internals\n",
+                   "capabilities: widget-internals\n")
+        skill_meta(root, "conflict-a", "Deploy the widget service with method alpha.", "## Alpha\n",
+                   "conflicts: conflict-b\ncapabilities: deployment\n")
+        skill_meta(root, "conflict-b", "Deploy the widget service with method beta.", "## Beta\n",
+                   "capabilities: deployment\n")
+        skill_meta(root, "media-use", "Edit any video by conversation. Transcribe, cut, color grade and caption.",
+                   "## Cut\n\n## Captions\n")
+        skill_meta(root, "tdd", "Write the failing test first, then the fix.", "## Red\n\n## Green\n")
+        skill_meta(root, "implement", "Implement a feature in code with tests and a clean diff.",
+                   "## Build\n\n## Test\n")
+        skill_meta(root, "hallmark",
+                   "Design distinctive websites and pages that do not look AI generated, with visual design, "
+                   "typography and accessibility.", "## Direction\n\n## Review\n")
+        skill_meta(root, "appsec-review",
+                   "Review applications for OWASP Top 10, secure SDLC, SAST and supply chain security issues.",
+                   "## Threat model\n\n## Findings\n")
+        skill_meta(root, "hunt-sigma",
+                   "Write Sigma and YARA detection rules and hunt threats in SIEM telemetry and EDR data.",
+                   "## Hypothesis\n\n## Rule\n")
+        self.sg("add", str(root))
+        self.sg("reindex")
+
+    def test_malware_task_is_precise(self):
+        task = "Investigate this suspicious Windows executable and determine whether it is malicious"
+        d = json.loads(self.sg("orchestrate", task, "--json").stdout)
+        self.assertTrue(d["ok"])
+        self.assertEqual(d["analysis"]["domains"][0]["id"], "security")
+        self.assertIn("malware-triage", [x["id"] for x in d["analysis"]["scenarios"]])
+        self.assertEqual(d["analysis"]["profiles"][0]["id"], "malware-reverse-engineer")
+        names = [x["name"] for x in d["selected"]]
+        self.assertIn("binary-triage", names)
+        self.assertIn("report-writer", names)
+        self.assertNotIn("video-cut", names)
+        self.assertNotIn("dashboard-ui", names)
+        self.assertLessEqual(d["profile_tokens"], 1400)
+        text = self.sg("orchestrate", task).stdout
+        self.assertIn("Malware Reverse Engineer", text)
+        self.assertIn("## Verification", text)
+        self.assertIn("record provenance", text)
+
+    def test_dashboard_task_covers_design_frontend(self):
+        d = json.loads(self.sg("orchestrate", "Build a production-quality dashboard for monitoring infrastructure",
+                               "--json").stdout)
+        self.assertTrue(d["ok"])
+        self.assertIn("ui-ux-designer", [x["id"] for x in d["analysis"]["profiles"]])
+        names = [x["name"] for x in d["selected"]]
+        self.assertIn("dashboard-ui", names)
+        self.assertIn("frontend-build", names)
+        self.assertNotIn("binary-triage", names)
+        self.assertNotIn("report-writer", names)
+
+    def test_page_build_prefers_hallmark(self):
+        d = json.loads(self.sg("orchestrate", "Build a landing page for a coffee shop", "--json").stdout)
+        names = [x["name"] for x in d["selected"]]
+        self.assertIn("hallmark", names)
+        self.assertNotIn("binary-triage", names)
+
+    def test_profile_levels_are_distinct(self):
+        task = "Investigate this suspicious Windows executable and determine whether it is malicious"
+        sizes = []
+        for level in ("L0", "L1", "L2"):
+            d = json.loads(self.sg("orchestrate", task, "--level", level, "--json").stdout)
+            self.assertEqual(d["level"], level)
+            sizes.append(d["profile_tokens"])
+        self.assertLessEqual(sizes[0], sizes[1])
+        self.assertLessEqual(sizes[1], sizes[2])
+        self.assertLess(sizes[0], sizes[2])
+
+    def test_security_scenarios_and_capabilities(self):
+        d = json.loads(self.sg("orchestrate", "Review this web app for OWASP and secure SDLC gaps",
+                               "--json").stdout)
+        self.assertIn("appsec-review", [x["id"] for x in d["analysis"]["scenarios"]])
+        caps = [x["cap"] for x in d["analysis"]["requirements"]]
+        self.assertIn("application-security", caps)
+        caps_json = json.loads(self.sg("capability", "list", "--json").stdout)
+        flat = [x["cap"] for group in caps_json.values() for x in group]
+        self.assertIn("application-security", flat)
+        self.assertIn("threat-hunting", self.sg("capability", "list").stdout)
+
+    def test_automation_domain(self):
+        d = json.loads(self.sg("orchestrate", "Automate the nightly backup with a bash script and cron",
+                               "--json").stdout)
+        self.assertEqual(d["analysis"]["domains"][0]["id"], "automation")
+        self.assertIn("automation-build", [x["id"] for x in d["analysis"]["scenarios"]])
+        caps = [x["cap"] for x in d["analysis"]["requirements"]]
+        self.assertIn("scripting", caps)
+
+    def test_use_warns_when_review_is_stale(self):
+        self.sg("gate")
+        p = self.sgh / "bank" / "binary-triage" / "SKILL.md"
+        p.write_text(p.read_text() + "\nlocal note\n")
+        out = self.sg("use", "binary-triage").stdout
+        self.assertIn("changed since its last review", out)
+
+    def test_outcome_and_trust_are_recorded(self):
+        d = json.loads(self.sg("outcome", "binary-triage", "pass", "--note", "good call", "--json").stdout)
+        self.assertEqual(d["successes"], 1)
+        trust = json.loads(self.sg("trust", "binary-triage", "--json").stdout)[0]
+        self.assertEqual(trust["successes"], 1)
+        self.assertIn("quality", trust)
+        self.assertTrue(trust["review_current"])
+
+    def test_orchestration_bench_metrics(self):
+        cases = self.tmp / "cases.jsonl"
+        cases.write_text(json.dumps({"prompt": "Investigate this suspicious Windows executable",
+                                     "expect": "binary-triage"}) + "\n")
+        d = json.loads(self.sg("bench", str(cases), "--orchestrate", "--json").stdout)
+        for key in ("recall@1", "recall@3", "precision@1", "precision@3", "mrr", "false_activation",
+                    "missed_capability", "abstain_accuracy"):
+            self.assertIn(key, d)
+
+    def test_duplicates_and_gaps(self):
+        root = self.tmp / "dupes"
+        skill_meta(root, "twin-a", "Review pull requests for bugs, security issues and missing tests with clear findings.")
+        skill_meta(root, "twin-b", "Review pull requests for bugs, security issues and missing tests with clear findings.")
+        self.sg("add", str(root))
+        self.sg("reindex")
+        d = json.loads(self.sg("duplicates", "--json").stdout)
+        self.assertTrue(any({x["a"], x["b"]} == {"twin-a", "twin-b"} for x in d))
+        self.sg("orchestrate", "Assess Active Directory and Entra ID identity security", "--json")
+        gaps = json.loads(self.sg("gaps", "--json").stdout)
+        self.assertTrue(any(x["cap"] == "identity-security" for x in gaps))
+
+    def test_profile_list_and_show(self):
+        items = json.loads(self.sg("profile", "list", "--json").stdout)
+        ids = [x["id"] for x in items]
+        self.assertGreaterEqual(len(ids), 17)
+        self.assertIn("malware-reverse-engineer", ids)
+        self.assertIn("ui-ux-designer", ids)
+        mal = json.loads(self.sg("profile", "show", "malware-reverse-engineer", "--json").stdout)
+        self.assertIn("binary-triage", [x["name"] for x in mal["selected"]])
+
+    def test_capability_set_and_clear(self):
+        before = json.loads(self.sg("capability", "show", "binary-triage", "--json").stdout)
+        self.assertIn("malware-analysis", [x["cap"] for x in before["capabilities"]])
+        self.sg("capability", "set", "binary-triage", "custom-cap")
+        after = json.loads(self.sg("capability", "show", "binary-triage", "--json").stdout)
+        self.assertIn({"cap": "custom-cap", "weight": 1.0, "source": "user"}, after["capabilities"])
+        self.sg("capability", "clear", "binary-triage")
+        cleared = json.loads(self.sg("capability", "show", "binary-triage", "--json").stdout)
+        self.assertNotIn("custom-cap", [x["cap"] for x in cleared["capabilities"]])
+
+    def test_dependencies_are_loaded_and_conflicts_are_not(self):
+        d = json.loads(self.sg("orchestrate", "deploy the widget service", "--json").stdout)
+        names = [x["name"] for x in d["selected"]]
+        self.assertIn("dep-skill", names)
+        self.assertIn("base-skill", names)
+        self.sg("capability", "set", "conflict-a", "video-production")
+        self.sg("capability", "set", "conflict-b", "video-production")
+        c = json.loads(self.sg("orchestrate", "make the video", "--profile", "media-producer", "--json").stdout)
+        picked = [x["name"] for x in c["selected"]]
+        self.assertFalse("conflict-a" in picked and "conflict-b" in picked, picked)
+
+    def test_review_without_code_abstains(self):
+        d = json.loads(self.sg("orchestrate", "review this contract for legal risk", "--json").stdout)
+        self.assertTrue(d["abstain"])
+        self.assertFalse(d["ok"])
+
+    def test_feature_build_selects_implementation(self):
+        d = json.loads(self.sg("orchestrate", "build a REST API in Python", "--json").stdout)
+        self.assertIn("implement", [x["name"] for x in d["selected"]])
+
+    def test_abstains_on_a_vague_task_and_keeps_a_typo_small(self):
+        vague = json.loads(self.sg("orchestrate", "hello there friend", "--json").stdout)
+        self.assertFalse(vague["ok"])
+        self.assertTrue(vague["abstain"])
+        typo = json.loads(self.sg("orchestrate", "fix a typo in the README", "--json").stdout)
+        self.assertEqual([x["name"] for x in typo["selected"]], ["editor"])
+
+    def test_mcp_exposes_orchestrate(self):
+        msgs = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
+                "name": "skills_orchestrate", "arguments": {
+                    "task": "Investigate this suspicious Windows executable and determine whether it is malicious"}}}]
+        out = self.sg("mcp", inp="".join(json.dumps(m) + "\n" for m in msgs)).stdout
+        res = {r["id"]: r for r in map(json.loads, out.splitlines())}
+        self.assertIn("skills_orchestrate", [t["name"] for t in res[2]["result"]["tools"]])
+        self.assertIn("Malware Reverse Engineer", res[3]["result"]["content"][0]["text"])
+
+    def test_hook_profile_line_is_compact(self):
+        payload = {"prompt": "Investigate this suspicious Windows executable and determine whether it is malicious",
+                   "cwd": str(self.project), "session_id": "s1", "hook_event_name": "UserPromptSubmit"}
+        out = self.sg("suggest", "--hook", inp=json.dumps(payload)).stdout
+        self.assertIn("expert profile", out)
+        self.assertLess(len(out), 900)
+
+    def test_local_rerank_gets_names_not_playbooks(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        seen = {}
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length", "0"))
+                seen["body"] = self.rfile.read(n).decode()
+                body = json.dumps({"choices": [{"message": {"content": '{"order": [0, 1, 2]}'}}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            self.set_config(orchestrate={"rerank": "local", "model": "test",
+                                         "endpoint": f"http://127.0.0.1:{server.server_port}/v1",
+                                         "timeout": 5})
+            r = self.sg("orchestrate", "Investigate this suspicious Windows executable and determine whether it "
+                                        "is malicious", "--json")
+            self.assertTrue(json.loads(r.stdout)["selected"])
+            self.assertIn("binary-triage", seen.get("body", ""))
+            self.assertNotIn("## Dynamic analysis", seen.get("body", ""))
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_rerank_failure_falls_back(self):
+        self.set_config(orchestrate={"rerank": "local", "endpoint": "http://127.0.0.1:9/v1", "timeout": 1})
+        r = self.sg("orchestrate", "Investigate this suspicious Windows executable and determine whether it is "
+                                    "malicious", "--json")
+        self.assertTrue(json.loads(r.stdout)["selected"])
+
+
+class ProvisioningTest(Base):
+    """Context budgets, deployments, provisioning, preview, task and the activity log."""
+
+    def setUp(self):
+        super().setUp()
+        self.sg("gate")
+
+    def test_context_and_suggest_budget(self):
+        self.sg("on", "code-review", cwd=self.project)
+        d = json.loads(self.sg("context", "--project", str(self.project), "--json").stdout)
+        self.assertEqual(d["scope"], str(self.project))
+        self.assertIn("code-review", [x["name"] for x in d["skills"]])
+        self.assertGreater(d["listing_tokens"], 0)
+        self.set_config(context_budget=1)
+        s = json.loads(self.sg("suggest", "review the code, cut the video, keep the lab ops", "--all", "--limit", "5",
+                               "--json").stdout)
+        self.assertGreaterEqual(s["skipped_for_budget"], 1)
+
+    def test_deploy_status_missing_and_undeploy(self):
+        out = json.loads(self.sg("deploy", "code-review", "--agents", "agents", "--json").stdout)
+        self.assertEqual(out[0]["state"], "live")
+        self.assertIn("deploy: code-review", self.sg("status").stdout)
+        (self.agents / "code-review").unlink()
+        self.assertIn("missing", self.sg("status").stdout)
+        self.sg("undeploy", "code-review", "--agents", "agents")
+        db = self.db()
+        self.assertEqual(db.execute("select count(*) from deployments where skill='code-review'").fetchone()[0], 0)
+        db.close()
+
+    def test_provision_project_writes_manifest_and_dry_run_changes_nothing(self):
+        out = json.loads(self.sg("provision", "code-review", "--project", str(self.project), "--json").stdout)
+        self.assertTrue(all(x["state"] == "live" for x in out["targets"]))
+        self.assertTrue((self.project / ".agents" / "skills" / "code-review").is_symlink())
+        self.assertIn("code-review", json.loads((self.project / ".skills-gate.json").read_text())["skills"])
+        before = (self.project / ".skills-gate.json").read_text()
+        dry = json.loads(self.sg("provision", "code-review", "--project", str(self.project), "--json",
+                                 "--dry-run").stdout)
+        self.assertTrue(dry["dry_run"])
+        self.assertEqual(before, (self.project / ".skills-gate.json").read_text())
+
+    def test_on_commit_stages_the_link_and_manifest(self):
+        self.sg("on", "code-review", "--commit", cwd=self.project)
+        m = json.loads((self.project / ".skills-gate.json").read_text())
+        self.assertIn("code-review", m["committed"])
+        tracked = subprocess.run(["git", "-C", str(self.project), "ls-files"], capture_output=True, text=True,
+                                 env=self.env).stdout
+        self.assertIn("code-review", tracked)
+        self.assertNotIn("/.agents/skills/code-review", (self.project / ".git" / "info" / "exclude").read_text())
+
+    def test_preview_and_logs_export(self):
+        p = json.loads(self.sg("preview", "code-review", "--json").stdout)
+        self.assertIn("Do the thing.", p["skill_md"])
+        self.sg("deploy", "code-review", "--agents", "agents")
+        out = self.tmp / "actions.zip"
+        r = json.loads(self.sg("logs", "export", "--days", "1", "--out", str(out), "--json").stdout)
+        self.assertGreater(r["actions"], 0)
+        import zipfile
+        with zipfile.ZipFile(out) as z:
+            self.assertIn("activity.csv", z.namelist())
+            self.assertIn("summary.json", z.namelist())
+
+    def test_task_installs_nothing_without_a_market_and_deploys_the_bank(self):
+        d = json.loads(self.sg("task", "review the diff for bugs before merging", "--yes", "--install", "0",
+                               "--project", str(self.project), "--json").stdout)
+        names = [x["skill"] for x in d["deployed"]]
+        self.assertIn("code-review", names)
+        self.assertIn("code-review", json.loads((self.project / ".skills-gate.json").read_text())["skills"])
+        self.assertIn("task", self.sg("logs", "list", "--days", "1").stdout)
+        db = self.db()
+        self.assertEqual(db.execute("select installed_by_task from skills where name='code-review'").fetchone()[0], 0)
+        db.close()
+
+    def test_task_dry_run_reports_an_unknown_domain(self):
+        d = json.loads(self.sg("task", "write a sonnet about the sea", "--dry-run", "--json").stdout)
+        self.assertTrue(d["dry_run"])
+        self.assertEqual(d["bank"], [])
+
+
+class TidyIntelligenceTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.sg("gate")
+
+    def _age(self, name, days=200, tokens=1000, task=False):
+        db = self.db()
+        ts = int(time.time()) - days * 86400
+        db.execute("update skills set added_at=?, last_used=?, token_estimate=?, installed_by_task=? where name=?",
+                   (ts, ts, tokens, int(task), name))
+        db.commit()
+        db.close()
+
+    def test_auto_pin_by_usage_and_projects(self):
+        db = self.db()
+        for i in range(5):
+            db.execute("insert into events values (?,?,?,?)", (int(time.time()) - i, "code-review", "use", "gate"))
+        db.execute("insert or replace into toggles values (?,?,?,?)", ("code-review", str(self.project), "", 0))
+        db.execute("insert or replace into toggles values (?,?,?,?)", ("code-review", str(self.tmp / "p2"), "", 0))
+        db.commit()
+        db.close()
+        self.sg("tidy", "--no-updates")
+        db = self.db()
+        self.assertEqual(db.execute("select pinned from skills where name='code-review'").fetchone()[0], 1)
+        db.close()
+
+    def test_task_installed_goes_cold_before_cold_days(self):
+        self._age("video-cut", days=31, task=True)
+        self.sg("tidy", "--no-updates")
+        self.assertFalse((self.sgh / "bank" / "video-cut").exists())
+        self.assertTrue((self.sgh / "cold" / "video-cut").is_dir())
+
+    def test_heavy_skill_is_considered_first(self):
+        self._age("video-cut", days=200, tokens=10)
+        self._age("code-review", days=200, tokens=5000)
+        out = self.sg("tidy", "--dry-run", "--no-updates").stdout
+        self.assertLess(out.index("code-review"), out.index("video-cut"))
+
+    def test_project_manifest_keeps_a_global_cold_skill(self):
+        self.sg("on", "code-review", "--save", cwd=self.project)
+        self._age("code-review", days=200)
+        self.sg("tidy", "--no-updates")
+        self.assertTrue((self.sgh / "bank" / "code-review").exists())
+
+
+class RecoveryTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.sg("gate")
+
+    def test_backup_and_restore_a_cold_copy(self):
+        import shutil
+        out = self.tmp / "bank.zip"
+        d = json.loads(self.sg("backup", "--out", str(out), "--json").stdout)
+        self.assertGreater(d["skills"], 0)
+        import zipfile
+        with zipfile.ZipFile(out) as z:
+            self.assertIn("bank/video-cut/SKILL.md", z.namelist())
+        cold = self.sgh / "cold"
+        cold.mkdir(exist_ok=True)
+        shutil.copytree(self.sgh / "bank" / "video-cut", cold / "video-cut.pre-update-20260101-000000")
+        (self.sgh / "bank" / "video-cut" / "SKILL.md").write_text("changed")
+        r = json.loads(self.sg("restore", "video-cut", "--yes", "--json").stdout)
+        self.assertTrue(r["restored"])
+        self.assertIn("Do the thing.", (self.sgh / "bank" / "video-cut" / "SKILL.md").read_text())
+
+    def test_import_skills_manager_is_read_only_and_idempotent(self):
+        sm = self.tmp / "sm"
+        sm.mkdir()
+        src = self.tmp / "imported"
+        skill(src, "imported-skill", "A skill from skills-manager")
+        db = sqlite3.connect(sm / "skills-manager.db")
+        db.executescript("""
+            create table skills (id text primary key, name text, central_path text, source_ref text);
+            create table skill_tags (skill_id text, tag text);
+            create table skill_targets (skill_id text, tool text, target_path text, mode text, status text);
+        """)
+        db.execute("insert into skills values (?,?,?,?)", ("id1", "imported-skill", str(src / "imported-skill"), ""))
+        db.execute("insert into skill_tags values (?,?)", ("id1", "imported"))
+        db.commit()
+        before = (sm / "skills-manager.db").read_bytes()
+        db.close()
+        d = json.loads(self.sg("import", "--path", str(sm), "--json").stdout)
+        self.assertIn("imported-skill", d["added"])
+        self.assertEqual(before, (sm / "skills-manager.db").read_bytes())
+        self.assertTrue((self.sgh / "bank" / "imported-skill" / "SKILL.md").is_file())
+        db = self.db()
+        self.assertEqual(db.execute("select count(*) from skill_tags where skill='imported-skill'").fetchone()[0], 1)
+        db.close()
+        again = json.loads(self.sg("import", "--path", str(sm), "--json").stdout)
+        self.assertIn("imported-skill", again["kept"])
+
+    def test_mcp_exposes_task_context_and_preview(self):
+        msgs = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
+                "name": "skills_task", "arguments": {"task": "review the diff for bugs", "project": str(self.project)}}},
+            {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {
+                "name": "skills_context", "arguments": {"project": str(self.project)}}},
+            {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {
+                "name": "skills_preview", "arguments": {"name": "code-review"}}}]
+        out = self.sg("mcp", inp="".join(json.dumps(m) + "\n" for m in msgs)).stdout
+        res = {r["id"]: r for r in map(json.loads, out.splitlines())}
+        tools = [t["name"] for t in res[2]["result"]["tools"]]
+        self.assertIn("skills_task", tools)
+        self.assertIn("skills_context", tools)
+        self.assertIn("skills_preview", tools)
+        self.assertIn("bank", res[3]["result"]["content"][0]["text"])
+        self.assertIn("budget", res[4]["result"]["content"][0]["text"])
+        self.assertIn("Do the thing.", res[5]["result"]["content"][0]["text"])
