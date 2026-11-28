@@ -166,7 +166,7 @@ must be preserved.
 
 Implemented on top of the same schema and CLI:
 
-- A capability taxonomy: 15 domains, 120 capabilities, 22 task scenarios, 18 expert-profile templates.
+- A capability taxonomy: 16 domains, 137 capabilities, 29 task scenarios, 18 expert-profile templates.
   Capabilities are inferred from name, description, headings, lane prior and tags, and can be declared
   in SKILL.md (`capabilities:`, `requires:`, `conflicts:`) or overridden with `capability set`.
 - `orchestrate`, `profile list|show` and `capability list|show|set|clear|rebuild`.
@@ -203,10 +203,28 @@ Measured on the 158-skill reference bank:
 - Tidy now considers cold candidates by days unused divided by token cost, auto-pins repeated use
   across projects, sends task-installed skills cold after 30 days, and keeps a project manifest's
   skill live. `suggest --json` reports `skipped_for_budget`.
-- Check: 92 end-to-end tests pass; `node --test harness/hadal/skills-gate.test.ts` passes.
+- Check: 100 end-to-end tests pass; `node --test harness/hadal/skills-gate.test.ts` passes.
 
 Still open:
 
 - `self-update` (optional in `PLAN.md`) and the deferred Phase 5 web view are not built.
 - The capability inference is still lexical. Lane priors, curated name hints and declared metadata
   reduce the errors, but a model rerank is the next step for ambiguous cases. It stays optional.
+
+## Expert orchestration completion pass (2026-11-28)
+
+- Fail-closed trust: `trust.review_pending` defaults to `block` for unattended remote installs when no
+  reviewer verdict exists. `--allow-risky` is the explicit override after reading the report.
+- Trust commands: `trust` shows publisher, source, ref, hash, current review state, approved hosts,
+  license and outcomes; `outcome` records task results; `remove` clears the old approvals.
+- Quality now weights outcomes over load counts; a failing outcome does not refresh last-used time.
+- L0/L1/L2 are explicit in `orchestrate` and `profile show`, with distinct token costs and the same
+  profile budget.
+- Security catalog: 16 domains and 137 capabilities. Added application security, secure SDLC, threat
+  hunting, SIEM, YARA/Sigma, protocol analysis, identity/AD/Entra, container, Linux, cryptography,
+  security architecture, hardening, compliance and risk assessment, with five matching scenarios.
+- Automation domain: scripting, API integration, workflow automation and CI/CD.
+- `duplicates` recommends near-duplicate pairs; `gaps` records capabilities the bank repeatedly
+  cannot cover. Neither deletes anything.
+- `bench --orchestrate` reports recall, precision, MRR, false activation and missed capability.
+- 100 tests pass; the HADAL harness test passes.
