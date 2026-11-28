@@ -110,7 +110,7 @@ HADAL (`HADAL_SRC` points at the checkout).
 - **Capability metadata.** `capability list`, `show`, `set` and `clear` inspect or override the
   capabilities inferred from a skill's name, description, headings, tags and front matter. A skill
   can declare `capabilities:`, `requires:` and `conflicts:` in its SKILL.md.
-- **Measured overhead.** On the 158-skill reference bank a profile is about 600 to 900 tokens, and
+- **Measured overhead.** On the 158-skill reference bank a profile is about 370 to 750 tokens, and
   the budget caps it at 1,400. Composition takes about 200 to 300 ms after the capability index is
   built; the optional local rerank is off by default and falls back on any error.
 

@@ -182,7 +182,7 @@ Measured on the 158-skill reference bank:
 
 - Always-loaded listing: 389 tokens per harness (unchanged).
 - Gate body: 840 tokens when read, down from 1,489. Skill names moved behind `lane <name>`.
-- Expert profile: 610 to 721 tokens of text for the malware, dashboard, code-review, copy-edit and
+- Expert profile: 368 to 722 tokens of text for the malware, dashboard, code-review, copy-edit and
   video examples; the hard cap is 1,400.
 - Latency: 180 to 300 ms for `orchestrate` after the capability index exists; about 2.2 s once when
   the index is first built. The hook profile path is under 1 s and only runs for a confident,
