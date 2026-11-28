@@ -250,5 +250,14 @@ Check: `python3 -m unittest discover -s tests` (78 tests, 78 pass). Measured ove
 Risk: the capability layer adds schema tables and inference cost on the first call. Both are
 additive; `CAPS_VERSION` forces a rebuild when inference changes.
 
-Remaining from Phases 1 and 2: `task` provisioning from the market, `provision`, `context`,
-deployments, `preview`, `logs export`, and the Phase 3 pruning rules.
+## Phases 1 to 4: implemented 2026-11-28
+
+- Phase 1: tags, workspaces, deployments, preview, activity log and project commit opt-in.
+- Phase 2: token estimates and `context`, `context_budget`, `provision`, `task`, and MCP for task,
+  provision, context, preview and workspaces.
+- Phase 3: token-aware cold order, auto-pin, task cold rule, project keep and budget reporting.
+- Phase 4: `import`, `backup` and `restore` are in. `self-update` remains optional and is not built.
+- Phase 5 (web view) stays deferred.
+
+Check: `python3 -m unittest discover -s tests` (92 tests, 92 pass). The HADAL harness test also
+passes: `node --test harness/hadal/skills-gate.test.ts`.

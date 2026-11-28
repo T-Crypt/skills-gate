@@ -40,7 +40,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 HOME = Path(os.environ.get("SKILLS_GATE_HOME", Path.home() / ".skills-gate")).expanduser()
 BANK, COLD, GATED = HOME / "bank", HOME / "cold", HOME / "gated"
 DB, CONFIG, LANES_DIR = HOME / "gate.db", HOME / "config.json", HOME / "lanes"
@@ -72,8 +72,15 @@ DEFAULT_CONFIG = {
                        "~/homelab/harnesses"],
     # A skill switched on but unused this many days is switched off.
     "prune_days": 14,
+    # The listing every session pays for the skills loaded in its project. `context` reports it; `suggest`
+    # stops adding once the next skill would cross it; `on` warns when the total crosses it.
+    "context_budget": 2000,
     # A bank skill unused this many days (not pinned, not referenced) moves to cold storage.
     "cold_days": 120,
+    # A task-installed skill unused this many days goes cold earlier than cold_days.
+    "task_cold_days": 30,
+    # Pin a skill used this many times across this many projects in this window; an explicit unpin wins.
+    "auto_pin": {"enabled": True, "uses": 5, "projects": 2, "days": 30},
     # Marketplace sources for `search --market`, in order: "skills.sh", "gh-skill" (GitHub code search through
     # `gh skill search`, falling back to plain code search), "github" (plain code search only).
     "marketplace": ["skills.sh", "gh-skill"],
@@ -1200,6 +1207,7 @@ def confirm(question: str, yes: bool) -> bool:
 
 
 SKILL_COLS = {"keywords": "text not null default ''", "orig_hash": "text not null default ''",
+              "installed_by_task": "integer not null default 0", "last_task": "text not null default ''",
               "ref": "text not null default ''", "risk": "text not null default ''",
               "up_tree": "text not null default ''",  # git tree id of the upstream folder the bank copy came from
               "token_estimate": "integer not null default 0",
@@ -1338,6 +1346,13 @@ def migrate(c):
 
 def event(c, skill, kind, detail="", at=None):
     c.execute("insert into events values (?,?,?,?)", (at or now(), skill, kind, detail))
+
+
+def activity(c, kind: str, skill: str | None = None, agent: str | None = None, workspace: str | None = None,
+             detail: str = "", result: str = ""):
+    """One line in the human-readable activity log; `logs export` turns it into a file for the user."""
+    c.execute("insert into activity_log (at, kind, skill, agent, workspace, detail, result)"
+              " values (?,?,?,?,?,?,?)", (now(), kind, skill, agent, workspace, detail, result))
 
 
 def meta_get(c, key, default=None):
@@ -1527,12 +1542,16 @@ def register(c, src: Path, lane: str | None = None, link: bool = False, source: 
     h = tree_hash(dst)
     risk = scan_level(scan_tree(dst))
     c.execute("insert or replace into skills (name, lane, description, source, link, hash, tokens, pinned, added_at,"
-              " last_used, uses, keywords, orig_hash, ref, risk, up_tree) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              " last_used, uses, keywords, orig_hash, ref, risk, up_tree, token_estimate) values "
+              "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
               (name, lane, desc, source or str(src), int(link), h, est_tokens(dst / "SKILL.md"), int(pinned),
                row["added_at"] if row else now(), row["last_used"] if row else None, row["uses"] if row else 0,
-               body_keywords(dst / "SKILL.md"), h, ref, risk, "" if link else up_tree or meta.get("up_tree", "")))
+               body_keywords(dst / "SKILL.md"), h, ref, risk, "" if link else up_tree or meta.get("up_tree", ""),
+               est_tokens(dst / "SKILL.md")))
     c.execute("update skills set scope=? where name=?", (scope, name))
     event(c, name, kind, source or str(src))
+    activity(c, "install" if kind in ("add", "pull", "release", "update", "auto-update") else kind, name,
+             detail=source or str(src), result="bank")
     meta_set(c, "caps_dirty", "1")
     say(f"[{kind:<5}] {name}  lane={lane}{'  (linked)' if link else ''}{f'  risk={risk}' if risk else ''}")
     return name
@@ -2617,11 +2636,104 @@ def unlink_from(target_dir: Path, name: str) -> bool:
     return False
 
 
+def deployment_state(row) -> str:
+    p = Path(row["path"])
+    if links_to(p, row["skill"]):
+        return "live"
+    if p.exists() or p.is_symlink():
+        return "stale"
+    return "missing"
+
+
+def record_deployment(c, skill: str, agent: str, path: Path):
+    c.execute("insert or ignore into deployments (skill, agent, path, mode, state, created_at, updated_at)"
+              " values (?,?,?,?,?,?,?)", (skill, agent, str(path), "symlink", "live", now(), now()))
+    c.execute("update deployments set path=?, mode='symlink', state='live', updated_at=? where skill=? and agent=?",
+              (str(path), now(), skill, agent))
+
+
+def agent_dirs(cfg: dict, agents: list[str] | None = None) -> dict[str, Path]:
+    found = harness_dirs(cfg)
+    if agents is None:
+        return found
+    out = {}
+    for a in agents:
+        if a not in found:
+            die(f"unknown or missing agent {a!r}; known on this machine: {', '.join(sorted(found)) or 'none'}")
+        out[a] = found[a]
+    return out
+
+
+def deploy_skills(c, cfg: dict, names: list[str], *, agents: list[str] | None = None, project: Path | None = None,
+                  dry_run: bool = False, via: str = "deploy", quiet: bool = False) -> list[dict]:
+    """Link skills into agent folders and/or a project; never replaces a real folder. Records deployments."""
+    targets: list[tuple[str, Path]] = list(agent_dirs(cfg, agents).items())
+    if project is not None:
+        targets += [(f"project:{project}/{d}", project / d) for d in cfg["project_dirs"]]
+    if not targets:
+        die("no target: use --agents, --project or --global")
+    out = []
+    for name in names:
+        get(c, name)
+        for agent, d in targets:
+            link = d / name
+            if links_to(link, name):
+                state = "live"
+            elif link.exists() or link.is_symlink():
+                state = "conflict"
+            else:
+                state = "would-link" if dry_run else ("live" if link_into(d, name) or links_to(link, name)
+                                                      else "conflict")
+            if state == "live" and not dry_run:
+                record_deployment(c, name, agent, link)
+                activity(c, "deploy", name, agent=agent, detail=str(link), result=state)
+            if state == "conflict":
+                if not quiet:
+                    say(f"[keep]  {link} is not a link into the bank; left alone")
+            elif (state != "live" or dry_run) and not quiet:
+                say(f"[{via}] {name} -> {agent}{' (dry run)' if dry_run else ''}")
+            out.append({"skill": name, "agent": agent, "path": str(link), "state": state})
+        if project is not None and not dry_run:
+            git_exclude(project, [f"{d}/{name}" for d in cfg["project_dirs"]])
+    if project is not None and not dry_run:
+        for n in names:
+            c.execute("insert or replace into toggles values (?,?,?,?)",
+                      (n, str(project), ";".join(map(str, scope_dirs(cfg, str(project)))), now()))
+        remember_project(c, project)
+        m = read_manifest(project)
+        m["skills"] = list(set(m["skills"]) | set(names))
+        for n in names:
+            src = remote_source(get(c, n))
+            if src:
+                m["sources"][n] = src
+        write_manifest(project, m)
+        if not quiet:
+            say(f"[save]  {project / MANIFEST}")
+    return out
+
+
 def scope_dirs(cfg: dict, scope: str) -> list[Path]:
     if scope == "global":
         return list(harness_dirs(cfg).values())
     root = Path(scope)
     return [root / d for d in cfg["project_dirs"]]
+
+
+def git_unexclude(root: Path, rels: list[str]):
+    """Remove the links from .git/info/exclude so an explicitly committed project skill stays tracked."""
+    ex = root / ".git" / "info" / "exclude"
+    if not ex.is_file():
+        return
+    drop = {f"/{r}" for r in rels}
+    lines = [ln for ln in ex.read_text().splitlines() if ln not in drop]
+    ex.write_text("\n".join(lines) + ("\n" if lines else ""))
+
+
+def git_stage(root: Path, rels: list[str]):
+    if not (root / ".git").is_dir():
+        return
+    subprocess.run(["git", "-C", str(root), "add", "-f", "--", *rels], capture_output=True, text=True,
+                   env=git_env())
 
 
 def git_exclude(root: Path, rels: list[str]):
@@ -2643,7 +2755,7 @@ def git_exclude(root: Path, rels: list[str]):
 
 def read_manifest(root: Path) -> dict:
     p = root / MANIFEST
-    m = {"skills": [], "presets": [], "sources": {}}
+    m = {"skills": [], "presets": [], "sources": {}, "committed": []}
     if p.is_file():
         try:
             m.update(json.loads(p.read_text()))
@@ -2656,6 +2768,7 @@ def write_manifest(root: Path, m: dict):
     m["skills"] = sorted(set(m.get("skills", [])))
     m["presets"] = sorted(set(m.get("presets", [])))
     m["sources"] = {k: v for k, v in sorted(m.get("sources", {}).items()) if k in m["skills"]}
+    m["committed"] = sorted(set(m.get("committed", [])) & set(m["skills"]))
     (root / MANIFEST).write_text(json.dumps(m, indent=2) + "\n")
 
 
@@ -3284,6 +3397,7 @@ def cmd_quarantine(a):
                 rep = json.loads(rp.read_text()) if rp.is_file() else {}
                 if rep.get("meta", {}).get("update") and rep.get("name"):
                     skip_version(c, rep["name"], held_hash(e), "dropped from quarantine")
+                activity(c, "quarantine-remove", rep.get("name") or e.name, detail=str(e), result="removed")
                 rm(e)
                 say(f"[rm]    {e.name}" + ("  (that upstream version will not be offered again)"
                                            if rep.get("meta", {}).get("update") else ""))
@@ -3308,6 +3422,7 @@ def cmd_quarantine(a):
             keep_copy(skill, "pre-update", get(c, skill))
         register(c, e, meta.get("lane"), force=True, source=meta.get("source", str(e)), ref=meta.get("ref", ""),
                  name=skill, kind="release", up_tree=meta.get("up_tree", ""))
+        activity(c, "release", skill, detail=str(e), result="ok")
         record_review(c, skill, res)
         rm(e)
     write_registry(c, cfg)
@@ -3371,10 +3486,21 @@ def unpack_archive(archive: Path, dst: Path):
         z.extractall(dst)
 
 
-def cmd_add(a):
-    c = db()
-    cfg = config()
-    src = a.source
+def add_source(c, cfg, src: str, *, yes: bool, allow_risky: bool = False, lane=None, link: bool = False,
+               force: bool = False, only=None, allow_net: bool = False, via: str = "add",
+               quiet: bool = False) -> list:
+    """Install from an archive, a local folder, a git URL or a catalog id. The one path `add`, `task` and the
+    nightly sync use; trust checks stay inside `install_dirs`."""
+    added = []
+    sink = contextlib.redirect_stdout(io.StringIO()) if quiet else contextlib.nullcontext()
+    with sink:
+        added = _add_source(c, src, yes=yes, allow_risky=allow_risky, lane=lane, link=link, force=force,
+                            only=only, allow_net=allow_net)
+    return added  # `register` records the install; `task` records the plan
+
+
+def _add_source(c, src: str, *, yes: bool, allow_risky: bool = False, lane=None, link: bool = False,
+                force: bool = False, only=None, allow_net: bool = False) -> list:
     added = []
     if Path(src).expanduser().is_file() and Path(src).suffix.lower() in (".zip", ".skill"):
         arc = Path(src).expanduser().resolve()
@@ -3383,22 +3509,22 @@ def cmd_add(a):
             dirs = find_skill_dirs(Path(td))
             if not dirs:
                 die(f"no SKILL.md found in {src}")
-            added = install_dirs(c, dirs, remote=False, yes=True, allow_risky=a.allow_risky, lane=a.lane,
-                                 force=a.force, only=a.only, allow_net=a.allow_net, source_of=lambda d: str(arc))
+            added = install_dirs(c, dirs, remote=False, yes=True, allow_risky=allow_risky, lane=lane,
+                                 force=force, only=only, allow_net=allow_net, source_of=lambda d: str(arc))
     elif Path(src).expanduser().exists():
         dirs = find_skill_dirs(Path(src))
         if not dirs:
             die(f"no SKILL.md found in {src}")
-        added = install_dirs(c, dirs, remote=False, yes=True, allow_risky=a.allow_risky, lane=a.lane, link=a.link,
-                             force=a.force, only=a.only, allow_net=a.allow_net, source_of=lambda d: str(d.resolve()))
+        added = install_dirs(c, dirs, remote=False, yes=True, allow_risky=allow_risky, lane=lane, link=link,
+                             force=force, only=only, allow_net=allow_net, source_of=lambda d: str(d.resolve()))
     else:
         catalog_tables(c)
         bad = c.execute("select * from market where status='fail' and (id=? or repo||'/'||path=? or"
                         " (path='' and repo=?))", (src, src, src)).fetchone()
-        if bad and not a.allow_risky:
+        if bad and not allow_risky:
             die(f"{src} failed catalog validation: {'; '.join(json.loads(bad['reasons'])[:4])}."
                 f" Read it (`skills-gate market show {bad['id']}`); --allow-risky installs it anyway")
-        url, sub, ref, only = parse_git(src)
+        url, sub, ref, only_ref = parse_git(src)
         with tempfile.TemporaryDirectory(prefix="skills-gate-") as td:
             repo, commit = fetch_repo(url, ref, Path(td))
             root = repo / sub if sub else repo
@@ -3407,12 +3533,20 @@ def cmd_add(a):
             dirs = find_skill_dirs(root)
             if not dirs:
                 die(f"no SKILL.md found in {src}")
-            added = install_dirs(c, dirs, remote=True, yes=a.yes, allow_risky=a.allow_risky, lane=a.lane,
-                                 force=a.force, only=(a.only or []) + only, ref=ref, allow_net=a.allow_net,
+            added = install_dirs(c, dirs, remote=True, yes=yes, allow_risky=allow_risky, lane=lane,
+                                 force=force, only=(only or []) + only_ref, ref=ref, allow_net=allow_net,
                                  source_of=lambda d: f"{url}#{d.relative_to(repo) or '.'}@{commit}")
+    return added
+
+
+def cmd_add(a):
+    c = db()
+    cfg = config()
+    added = add_source(c, cfg, a.source, yes=a.yes, allow_risky=a.allow_risky, lane=a.lane, link=a.link,
+                       force=a.force, only=a.only, allow_net=a.allow_net)
     write_registry(c, cfg)
     c.commit()
-    say(f"{len(added)} skill(s) in the bank from {src}")
+    say(f"{len(added)} skill(s) in the bank from {a.source}")
 
 
 def cmd_adopt(a):
@@ -3822,12 +3956,18 @@ def cmd_suggest(a):
     hits_rows = scoped_rows(c, a.cwd) if a.cwd else skill_rows(c)
     hits = Index(hits_rows).rank(a.task, 10)
     picks = hits[: a.limit] if a.all else confident(hits, cfg, n_docs=len(hits_rows))[: a.limit]
+    budget = int(cfg.get("context_budget", 2000))
+    picks, skipped = clip_budget(picks, budget)
     if a.json:
-        say(json.dumps([{"name": r["name"], "lane": r["lane"], "score": s, "description": r["description"]}
-                        for s, r in picks], indent=1))
+        say(json.dumps({"suggestions": [{"name": r["name"], "lane": r["lane"], "score": s,
+                                          "description": r["description"], "tokens": listing_tokens(r)}
+                                         for s, r in picks],
+                        "skipped_for_budget": skipped, "budget": budget}, indent=1))
         return
     for s, r in picks:
         say(f"{r['name']:<30} {s:>6}  [{r['lane']}] {short(r['description'], 100)}")
+    if skipped:
+        say(f"({skipped} more fit the task but would cross the {budget}-token context budget)")
     if not picks:
         say("no confident match" + (f" (best: {hits[0][1]['name']} {hits[0][0]}; --all shows it)" if hits else ""))
 
@@ -4461,6 +4601,247 @@ def expand(c, a) -> list[str]:
     return list(dict.fromkeys(names))
 
 
+def _agent_list(text: str | None) -> list[str] | None:
+    return [x.strip() for x in (text or "").split(",") if x.strip()] or None
+
+
+def cmd_deploy(a):
+    """Link bank skills into agent folders (all known harnesses by default) and record where they live."""
+    c = db()
+    cfg = config()
+    names = expand(c, a)
+    agents = _agent_list(a.agents)
+    project = project_root(Path(a.project)) if a.project else None
+    res = deploy_skills(c, cfg, names, agents=agents, project=project, dry_run=a.dry_run, quiet=a.json)
+    c.commit()
+    if a.json:
+        say(json.dumps(res, indent=1))
+
+
+def cmd_undeploy(a):
+    c = db()
+    cfg = config()
+    names = expand(c, a)
+    agents = _agent_list(a.agents)
+    project = project_root(Path(a.project)) if a.project else None
+    targets = list(agent_dirs(cfg, agents).items())
+    if project is not None:
+        targets += [(f"project:{project}/{d}", project / d) for d in cfg["project_dirs"]]
+    for n in names:
+        for agent, d in targets:
+            if unlink_from(d, n):
+                activity(c, "undeploy", n, agent=agent, detail=str(d), result="ok")
+                say(f"[undeploy] {n} from {agent}")
+            c.execute("delete from deployments where skill=? and agent=?", (n, agent))
+        if project is not None:
+            m = read_manifest(project)
+            m["skills"] = [s for s in m["skills"] if s != n]
+            write_manifest(project, m)
+    c.commit()
+
+
+def cmd_provision(a):
+    """Deploy a set of bank skills to agents and/or a project in one call; writes the project manifest."""
+    c = db()
+    cfg = config()
+    a.skills = list(a.targets)
+    names = expand(c, a)
+    agents = _agent_list(a.agents)
+    if a.glob and not agents:
+        agents = list(harness_dirs(cfg))
+    elif not a.glob and not agents:
+        agents = []  # a project-only provision must not also touch every harness folder
+    project = None
+    if a.project:
+        project = project_root(Path(a.project))
+    elif not a.glob:
+        project = project_root()
+    if not agents and project is None:
+        die("no target: use --agents, --project or --global")
+    res = deploy_skills(c, cfg, names, agents=agents, project=project, dry_run=a.dry_run, via="provision",
+                        quiet=a.json)
+    c.commit()
+    if a.json:
+        say(json.dumps({"dry_run": a.dry_run, "skills": names, "targets": res}, indent=1))
+
+
+def cmd_preview(a):
+    """Print both files a skill ships (SKILL.md and README.md) and its recorded source."""
+    c = db()
+    r = get(c, a.skill)
+    p = bank_path(r["name"])
+    md = p / "SKILL.md"
+    readme = p / "README.md"
+    if a.json:
+        say(json.dumps({"name": r["name"], "path": str(p), "source": r["source"], "ref": r["ref"],
+                        "up_tree": r["up_tree"], "tokens": r["tokens"],
+                        "skill_md": md.read_text(encoding="utf-8", errors="replace") if md.is_file() else "",
+                        "readme": readme.read_text(encoding="utf-8", errors="replace") if readme.is_file() else ""},
+                       indent=1))
+        return
+    say(f"skill:  {r['name']}")
+    say(f"path:   {p}")
+    say(f"source: {r['source'] or '-'}")
+    if r["ref"]:
+        say(f"ref:    {r['ref']}")
+    if r["up_tree"]:
+        say(f"tree:   {r['up_tree']}")
+    say("")
+    sys.stdout.write(md.read_text(encoding="utf-8", errors="replace") if md.is_file() else "(no SKILL.md)")
+    if readme.is_file():
+        say("\n\n--- README.md ---\n")
+        sys.stdout.write(readme.read_text(encoding="utf-8", errors="replace"))
+
+
+def cmd_logs(a):
+    """List or export the activity log; the export is a zip with a CSV and a JSON summary."""
+    c = db()
+    since = now() - a.days * DAY
+    rows = c.execute("select * from activity_log where at>=? order by at desc, id desc", (since,)).fetchall()
+    if a.action == "list":
+        for r in rows[: a.limit]:
+            say(f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(r['at']))}  {r['kind']:<10}"
+                f" {r['skill'] or '-':<30} {r['agent'] or '-':<18} {r['result'] or '-'}  {short(r['detail'], 60)}")
+        say(f"{len(rows)} action(s) in the last {a.days} day(s)")
+        return
+    import csv
+    import io
+    import zipfile
+    out = Path(a.out).expanduser() if a.out else HOME / f"activity-{time.strftime('%Y%m%d-%H%M%S')}.zip"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["at", "iso", "kind", "skill", "agent", "workspace", "result", "detail"])
+    for r in rows:
+        w.writerow([r["at"], time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(r["at"])), r["kind"], r["skill"] or "",
+                    r["agent"] or "", r["workspace"] or "", r["result"] or "", r["detail"] or ""])
+    counts = {}
+    for r in rows:
+        counts[r["kind"]] = counts.get(r["kind"], 0) + 1
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("activity.csv", buf.getvalue())
+        z.writestr("summary.json", json.dumps({"days": a.days, "actions": len(rows), "by_kind": counts,
+                                               "generated_at": now()}, indent=1))
+    if a.json:
+        say(json.dumps({"path": str(out), "actions": len(rows), "by_kind": counts}, indent=1))
+    else:
+        say(f"[export] {len(rows)} action(s) -> {out}")
+
+
+GENERIC_TASK_WORDS = set("""build create make write review fix analyze analyse investigate determine whether malicious
+production quality using with from into your their this that task project please help need needs""".split())
+
+
+def task_candidates(c, cfg, task: str, limit: int, live: bool = False, focus: set[str] | None = None) -> list[dict]:
+    """Market entries not in the bank, narrowed to the gap the bank cannot fill. Offline unless --live."""
+    catalog_tables(c)
+    if live:
+        found = market_search(c, cfg, task, limit * 3, offline=False)
+    elif c.execute("select 1 from market where validated_at is not null limit 1").fetchone():
+        found = catalog_search(c, task, limit * 3)
+    else:
+        found = market_search(c, cfg, task, limit * 3, offline=True)
+    terms = {t for t in (focus or set()) if t not in GENERIC_TASK_WORDS}
+    if terms:
+        kept = []
+        for m in found:
+            hay = (m.get("name", "") + " " + m.get("about", "") + " " + m.get("install", "")).lower()
+            if any(re.search(rf"\b{re.escape(t)}", hay) for t in terms):
+                kept.append(m)
+        found = kept
+    return found[:limit]
+
+
+def cmd_task(a):
+    """One task in: a precise profile, market gaps, then install, deploy and log after the user says yes."""
+    c = db()
+    cfg = config()
+    analysis = analyze_task(a.task, cfg)
+    result = compose(c, cfg, analysis, limit=a.limit or int(cfg["orchestrate"].get("max_skills", 5)),
+                     rerank=False, cwd=a.cwd) if not analysis["abstain"] else {"selected": [], "gaps": []}
+    selected = result.get("selected", [])
+    bank_names = [s["name"] for s in selected]
+    first_gap = (result.get("gaps") or [{}])[0].get("cap", "")
+    focus = set(toks(first_gap.replace("-", " "))) if first_gap else set(toks(a.task)) - GENERIC_TASK_WORDS
+    market = [m for m in task_candidates(c, cfg, a.task, a.market_limit, live=a.live, focus=focus)
+              if not m.get("in_bank") and m.get("name") not in bank_names]
+    market = market[: a.market_limit]
+    hits = Index(scoped_rows(c, a.cwd) if a.cwd else skill_rows(c)).rank(a.task, 3)
+    adjacent = [r["name"] for _, r in hits if r["name"] not in bank_names][:3]
+    plan = {"task": a.task, "profile": [p["id"] for p in analysis["profiles"]],
+            "confidence": analysis["confidence"], "abstain": analysis["abstain"],
+            "bank": [{"name": s["name"], "score": s["score"], "role": s["role"]} for s in selected],
+            "market": [{"install": m["install"], "name": m["name"], "about": m.get("about", "")} for m in market],
+            "gaps": [g["cap"] for g in result.get("gaps", [])], "adjacent": adjacent}
+    if not a.yes and not a.dry_run:
+        say(f"task: {a.task}")
+        if analysis["profiles"]:
+            say("profile: " + " + ".join(p["label"] for p in analysis["profiles"]))
+        if bank_names:
+            say("bank: " + ", ".join(bank_names))
+        else:
+            say("bank: no skill clears the precision bar")
+        if market:
+            say("market (not installed):")
+            for m in market:
+                say(f"  {m['install']:<52} {short(m.get('about', ''), 60)}")
+        elif not bank_names:
+            say("no skill found for this task" + (f"; adjacent bank skills: {', '.join(adjacent)}" if adjacent else ""))
+        if result.get("gaps"):
+            say("gaps: " + ", ".join(g["cap"] for g in result["gaps"][:6]))
+        if not confirm("Install the market matches and deploy the plan?", a.yes):
+            say("nothing changed; run again with --yes after the user agrees, or use --dry-run")
+            return
+    if a.dry_run:
+        if a.json:
+            say(json.dumps(dict(plan, dry_run=True), indent=1))
+        else:
+            say(f"task: {a.task}")
+            if analysis["profiles"]:
+                say("profile: " + " + ".join(p["label"] for p in analysis["profiles"]))
+            say("bank: " + (", ".join(bank_names) if bank_names else "none; " +
+                            (f"adjacent: {', '.join(adjacent)}" if adjacent else "no adjacent skill")))
+            if market:
+                say("market:")
+                for m in market:
+                    say(f"  {m['install']:<52} {short(m.get('about', ''), 60)}")
+            if plan["gaps"]:
+                say("gaps: " + ", ".join(plan["gaps"][:6]))
+            say("dry run: nothing installed or deployed")
+        return
+    installed = []
+    for m in market[: a.install]:
+        added = add_source(c, cfg, m["install"], yes=True, via="task", quiet=a.json)
+        installed += added
+    names = list(dict.fromkeys(bank_names + installed))
+    agents = _agent_list(a.agents)
+    if a.glob and not agents:
+        agents = list(harness_dirs(cfg))
+    elif not a.glob and not agents:
+        agents = []  # project-only unless --global or --agents is explicit
+    project = project_root(Path(a.project) if a.project else None) if (not a.glob or a.project) else None
+    deployed = deploy_skills(c, cfg, names, agents=agents, project=project, quiet=a.json, via="task") if names else []
+    if a.glob and agents:
+        for n in names:
+            c.execute("insert or replace into toggles values (?,?,?,?)",
+                      (n, "global", ";".join(map(str, scope_dirs(cfg, "global"))), now()))
+    if installed:
+        mark = c.execute("select name from skills where name in (%s)" % ",".join("?" * len(installed)),
+                         installed).fetchall()
+        for r in mark:
+            c.execute("update skills set installed_by_task=1, last_task=? where name=?", (a.task, r["name"]))
+    activity(c, "task", detail=a.task, result=f"{len(names)} skill(s)")
+    write_registry(c, cfg)
+    c.commit()
+    out = dict(plan, installed=installed, deployed=deployed, dry_run=False)
+    if a.json:
+        say(json.dumps(out, indent=1))
+    else:
+        say(f"[task] {len(names)} skill(s) ready" + (f"; {len(installed)} installed" if installed else ""))
+    if a.sync and meta_get(c, "remote"):
+        cmd_push(argparse.Namespace(theirs=False, mine=False))
+
+
 def cmd_on(a):
     cfg = config()
     c = db()
@@ -4473,6 +4854,15 @@ def cmd_on(a):
         c.execute("insert or replace into toggles values (?,?,?,?)",
                   (r["name"], scope, ";".join(map(str, scope_dirs(cfg, scope))), now()))
         touch(c, r["name"], "on", detail=scope)
+        if scope == "global":
+            for agent, d in harness_dirs(cfg).items():
+                if links_to(d / r["name"], r["name"]):
+                    record_deployment(c, r["name"], agent, d / r["name"])
+        else:
+            for d in scope_dirs(cfg, scope):
+                if links_to(d / r["name"], r["name"]):
+                    record_deployment(c, r["name"], f"project:{scope}/{d.relative_to(Path(scope))}", d / r["name"])
+        activity(c, "on", r["name"], agent="global" if scope == "global" else scope, detail=scope, result="ok")
         tok += len(r["description"]) // 4 + 8
         say(f"[on]    {r['name']} -> {'every harness' if scope == 'global' else scope}"
             f"{'' if changed else ' (already linked)'}")
@@ -4480,17 +4870,29 @@ def cmd_on(a):
         root = Path(scope)
         git_exclude(root, [f"{d}/{n}" for d in cfg["project_dirs"] for n in names])
         remember_project(c, root)
-        if a.save:
+        if a.save or getattr(a, "commit", False):
             m = read_manifest(root)
             m["skills"] = list(set(m["skills"]) | set(names))
             for n in names:
                 src = remote_source(get(c, n))
                 if src:
                     m["sources"][n] = src
+            if getattr(a, "commit", False):
+                m["committed"] = list(set(m.get("committed", [])) | set(names))
             write_manifest(root, m)
             say(f"[save]  {root / MANIFEST}")
+            if getattr(a, "commit", False):
+                rels = [f"{d}/{n}" for d in cfg["project_dirs"] for n in names]
+                git_unexclude(root, rels)
+                git_stage(root, rels)
+                say(f"[commit] {len(names)} skill link(s) staged in {root}; commit them yourself")
     if len(names) > 3:
         say(f"{len(names)} skills on: about {tok} tokens of listing in every session there")
+    budget = int(cfg.get("context_budget", 2000))
+    total = sum(listing_tokens(r) for r in loaded_rows(c, scope, cfg)) + est_tokens(GATE_DIR / "SKILL.md")
+    if total > budget:
+        say(f"[budget] the listing is now ~{total} tokens, over the {budget}-token context budget; "
+            f"`skills-gate context` shows what to unload")
     c.commit()
 
 
@@ -4502,12 +4904,19 @@ def cmd_off(a):
     for n in names:
         removed = [d for d in scope_dirs(cfg, scope) if unlink_from(d, n)]
         c.execute("delete from toggles where skill=? and scope=?", (n, scope))
+        if scope == "global":
+            for agent in harness_dirs(cfg):
+                c.execute("delete from deployments where skill=? and agent=?", (n, agent))
+        else:
+            c.execute("delete from deployments where skill=? and agent like ?", (n, f"project:{scope}/%"))
         event(c, n, "off", scope)
+        activity(c, "off", n, agent="global" if scope == "global" else scope, detail=scope, result="ok")
         say(f"[off]   {n} ({len(removed)} link(s) removed)")
-    if a.save and scope != "global":
+    if (a.save or getattr(a, "commit", False)) and scope != "global":
         root = Path(scope)
         m = read_manifest(root)
         m["skills"] = [s for s in m["skills"] if s not in names]
+        m["committed"] = [s for s in m.get("committed", []) if s not in names]
         write_manifest(root, m)
         say(f"[save]  {root / MANIFEST}")
     c.commit()
@@ -4518,6 +4927,7 @@ def cmd_pin(a, value=1):
     for n in a.skills:
         get(c, n)
         c.execute("update skills set pinned=? where name=?", (value, n))
+        event(c, n, "pin" if value else "unpin")
         say(f"[{'pin' if value else 'unpin'}]  {n}")
     c.commit()
 
@@ -4551,8 +4961,10 @@ def remove_skill(c, cfg, n):
     c.execute("delete from presets where skill=?", (n,))
     c.execute("delete from skill_caps where skill=?", (n,))
     c.execute("delete from skill_edges where skill=?", (n,))
+    c.execute("delete from deployments where skill=?", (n,))
     meta_set(c, "caps_dirty", "1")
     event(c, n, "remove", "moved to cold")
+    activity(c, "remove", n, detail="moved to cold", result="cold")
     say(f"[cold]  {n} -> {dst}  (restore: skills-gate add {dst})")
 
 
@@ -4840,6 +5252,10 @@ def cmd_project(a):
     c.commit()  # cmd_on opens its own connection
     if present:
         cmd_on(argparse.Namespace(skills=present, lane=None, preset=None, glob=False, project=str(root), save=False))
+    if m.get("committed"):
+        rels = [f"{d}/{n}" for d in cfg["project_dirs"] for n in m["committed"] if in_bank(n)]
+        git_unexclude(root, rels)
+        git_stage(root, rels)
     write_registry(c, cfg)
     c.commit()
     say(f"project {root}: {len(present)} of {len(names)} manifest skill(s) on")
@@ -5025,6 +5441,39 @@ def note_link(p: Path, note, bank_name) -> bool:
     return bool(n)
 
 
+def listing_tokens(row) -> int:
+    """The tokens a skill's name and description add to every session that lists it."""
+    return (len(row["name"] or "") + len(row["description"] or "")) // 4 + 8
+
+
+def body_tokens(row) -> int:
+    return int(row["token_estimate"] or row["tokens"] or 0)
+
+
+def loaded_rows(c, scope: str, cfg: dict | None = None) -> list:
+    names = [r[0] for r in c.execute("select skill from toggles where scope in ('global', ?) order by skill",
+                                     (scope,))]
+    if scope != "global":
+        cfg = cfg or config()
+        for d in cfg["project_dirs"]:
+            names += [r[0] for r in c.execute("select skill from deployments where agent=?",
+                                              (f"project:{scope}/{d}",))]
+    return [r for n in dict.fromkeys(names) if (r := c.execute("select * from skills where name=?", (n,)).fetchone())]
+
+
+def clip_budget(picks: list, budget: int) -> tuple[list, int]:
+    """Keep the ranked picks that fit the listing budget; the first always survives so a match is never lost."""
+    out, used, skipped = [], 0, 0
+    for s, r in picks:
+        cost = listing_tokens(r)
+        if out and used + cost > budget:
+            skipped += 1
+            continue
+        out.append((s, r))
+        used += cost
+    return out, skipped
+
+
 def visible_cost(cfg) -> dict[str, int]:
     """Tokens of the skill front matter each harness folder puts in every session (what is always paid)."""
     out = {}
@@ -5050,6 +5499,23 @@ def cmd_tidy(a):
     say(f"held: {held_n} skill(s) referenced by prompts, links or project manifests")
     if unknown:
         say(f"[ref?]  referenced but not in the bank: {', '.join(sorted(unknown)[:12])}")
+    ap = cfg.get("auto_pin") or {}
+    if ap.get("enabled", True):
+        win = now() - int(ap.get("days", 30)) * DAY
+        for r in c.execute("select name, uses from skills where pinned=0").fetchall():
+            last_pin = c.execute("select kind from events where skill=? and kind in ('pin','unpin')"
+                                 " order by at desc, rowid desc limit 1", (r["name"],)).fetchone()
+            if last_pin and last_pin["kind"] == "unpin":
+                continue
+            uses = c.execute("select count(*) from events where skill=? and kind in ('use','seen') and at>=?",
+                             (r["name"], win)).fetchone()[0]
+            projects = c.execute("select count(distinct scope) from toggles where skill=? and scope<>'global'",
+                                 (r["name"],)).fetchone()[0]
+            if uses >= int(ap.get("uses", 5)) and projects >= int(ap.get("projects", 2)):
+                say(f"[pin]   {r['name']}: {uses} uses in {projects} projects in {ap.get('days', 30)} d")
+                if not dry:
+                    c.execute("update skills set pinned=1 where name=?", (r["name"],))
+                    event(c, r["name"], "auto-pin", f"{uses} uses, {projects} projects")
     cutoff = now() - cfg["prune_days"] * DAY
     for t in c.execute("select t.skill, t.scope, t.on_at, s.last_used, s.pinned from toggles t join skills s"
                        " on s.name=t.skill").fetchall():
@@ -5067,14 +5533,25 @@ def cmd_tidy(a):
     cold_cut = now() - cfg["cold_days"] * DAY
     # with peers, a skill is cold only when no machine used it, holds it or pinned it, so every peer agrees
     peer_last, peer_held, peer_pinned = fleet(c)
-    for r in c.execute("select name, added_at, last_used from skills where pinned=0").fetchall():
+    task_cut = now() - int(cfg.get("task_cold_days", 30)) * DAY
+    colds = []
+    for r in c.execute("select name, added_at, last_used, token_estimate, tokens, installed_by_task, last_task"
+                       " from skills where pinned=0").fetchall():
         if r["name"] in always_on(cfg) or r["name"] in held or r["name"] in peer_held | peer_pinned:
             continue
         last = max(r["added_at"], r["last_used"] or 0, peer_last.get(r["name"], 0))
-        if last < cold_cut:
-            say(f"[cold]  {r['name']} unused {int((now() - last) / DAY)} d")
-            if not dry:
-                remove_skill(c, cfg, r["name"])
+        task_cold = bool(r["installed_by_task"]) and last < task_cut
+        if task_cold or last < cold_cut:
+            days = int((now() - last) / DAY)
+            cost = max(int(r["token_estimate"] or r["tokens"] or 1), 1)
+            colds.append((0 if task_cold else 1, days / cost, r["name"], days, task_cold,
+                          r["last_task"] or ""))
+    for _, _, name, days, task_cold, last_task in sorted(colds):
+        say(f"[cold]  {name} unused {days} d" + (" (installed by task, task_cold_days)" if task_cold else ""))
+        if task_cold and last_task:
+            say(f"        last task: {short(last_task, 90)}")
+        if not dry:
+            remove_skill(c, cfg, name)
     for r in c.execute("select name from skills").fetchall():
         p = bank_path(r["name"])
         if not (p / "SKILL.md").is_file():
@@ -5168,8 +5645,9 @@ def reindex(c, relane: bool = False) -> int:
             continue
         desc = frontmatter(p / "SKILL.md").get("description", "")
         lane = guess_lane(r["name"], desc) if relane and r["lane"] == "general" else r["lane"]
-        c.execute("update skills set description=?, tokens=?, hash=?, lane=?, keywords=? where name=?",
-                  (desc, est_tokens(p / "SKILL.md"), tree_hash(p), lane, body_keywords(p / "SKILL.md"), r["name"]))
+        c.execute("update skills set description=?, tokens=?, token_estimate=?, hash=?, lane=?, keywords=? "
+                  "where name=?", (desc, est_tokens(p / "SKILL.md"), est_tokens(p / "SKILL.md"), tree_hash(p), lane,
+                                   body_keywords(p / "SKILL.md"), r["name"]))
         n += 1
     meta_set(c, "caps_dirty", "1")
     return n
@@ -5261,6 +5739,175 @@ def cmd_bench(a):
         say(f"  miss: {short(p, 60)!r} wanted {', '.join(e)}, got {', '.join(got) or '-'}")
 
 
+def cmd_context(a):
+    """What the current project's sessions pay for: loaded skills, their listing, their full bodies, the budget."""
+    cfg = config()
+    c = db()
+    root = project_root(Path(a.project) if a.project else None)
+    scope = "global" if a.glob else str(root)
+    rows = loaded_rows(c, scope, cfg)
+    gate_tok = est_tokens(GATE_DIR / "SKILL.md")
+    listing = sum(listing_tokens(r) for r in rows) + gate_tok
+    bodies = sum(body_tokens(r) for r in rows) + gate_tok
+    budget = a.budget if a.budget is not None else int(cfg.get("context_budget", 2000))
+    over = max(0, listing - budget)
+    items = [{"name": r["name"], "lane": r["lane"], "listing": listing_tokens(r), "body": body_tokens(r),
+              "pinned": bool(r["pinned"])} for r in rows]
+    if a.json:
+        say(json.dumps({"scope": scope, "budget": budget, "listing_tokens": listing, "body_tokens": bodies,
+                        "over_budget": over, "gate": {"name": GATE_NAME, "tokens": gate_tok},
+                        "skills": items}, indent=1))
+        return
+    say(f"context: {'global' if scope == 'global' else scope}")
+    say(f"budget: {budget} tokens listing; now {listing}" + (f" (over by {over})" if over else " (within)"))
+    say(f"always: {GATE_NAME} ~{gate_tok} tok")
+    for r in rows:
+        say(f"  {r['name']:<34} listing {listing_tokens(r):>4}  body {body_tokens(r):>6}"
+            f"{'  pinned' if r['pinned'] else ''}")
+    if not rows:
+        say("  no bank skills loaded here; the gate is always on")
+    say(f"if every loaded body is read: ~{bodies} tokens")
+    c.execute("insert into context_usage (session_id, harness, skill, tokens, at) values (?,?,?,?,?)",
+              (a.session, "context", None, listing, now()))
+    c.commit()
+
+
+def cmd_import(a):
+    """Import skills and tags from a skills-manager home. Read-only on its DB; the source is never changed."""
+    c = db()
+    cfg = config()
+    src = Path(a.path).expanduser() if a.path else Path.home() / ".skills-manager"
+    sdb = src / "skills-manager.db" if src.is_dir() else src
+    if not sdb.is_file():
+        die(f"no skills-manager registry at {sdb}")
+    import sqlite3 as _sqlite
+    try:
+        old = _sqlite.connect(f"file:{sdb}?mode=ro", uri=True)
+        old.row_factory = sqlite3.Row
+        skills = old.execute("select * from skills order by name").fetchall()
+        sm_tags = {}
+        for r in old.execute("select skill_id, tag from skill_tags"):
+            sm_tags.setdefault(r["skill_id"], []).append(r["tag"])
+        sm_targets = old.execute("select skill_id, tool, target_path, mode, status from skill_targets").fetchall()
+        id_name = {r["id"]: r["name"] for r in skills}
+        old.close()
+    except _sqlite.Error as e:
+        die(f"{sdb}: {e}")
+    have = {r[0] for r in c.execute("select name from skills")}
+    added, kept, missing = [], [], []
+    for r in skills:
+        path = Path(r["central_path"] or "")
+        if not (path / "SKILL.md").is_file():
+            alt = Path(r["source_ref"] or "")
+            path = alt if (alt / "SKILL.md").is_file() else path
+        if not (path / "SKILL.md").is_file():
+            missing.append(r["name"])
+            continue
+        if r["name"] in have and not a.force:
+            kept.append(r["name"])
+        else:
+            if not a.dry_run:
+                sink = contextlib.redirect_stdout(io.StringIO()) if a.json else contextlib.nullcontext()
+                with sink:
+                    name = register(c, path, force=a.force, source=r["source_ref"] or str(path), kind="import")
+                if name:
+                    added.append(name)
+            else:
+                added.append(r["name"])
+        for tag in sm_tags.get(r["id"], []):
+            if not a.dry_run:
+                c.execute("insert or ignore into tags (name, color, created_at) values (?,?,?)", (tag, "", now()))
+                c.execute("insert or ignore into skill_tags (skill, tag) values (?,?)", (r["name"], tag))
+        for t in sm_targets:
+            if t["skill_id"] == r["id"] and not a.dry_run:
+                c.execute("insert or replace into deployments (skill, agent, path, mode, state, created_at, updated_at)"
+                          " values (?,?,?,?,?,?,?)", (r["name"], t["tool"], t["target_path"], t["mode"],
+                                                       "live" if t["status"] == "ok" else "stale", now(), now()))
+    if not a.dry_run:
+        write_registry(c, cfg)
+        activity(c, "import", detail=str(sdb), result=f"{len(added)} added, {len(kept)} kept")
+        c.commit()
+    out = {"source": str(sdb), "added": added, "kept": kept, "missing": missing, "dry_run": a.dry_run}
+    if a.json:
+        say(json.dumps(out, indent=1))
+    else:
+        say(f"import: {len(added)} added, {len(kept)} already banked, {len(missing)} missing")
+        if missing:
+            say("missing: " + ", ".join(missing[:10]))
+
+
+def cmd_backup(a):
+    """A portable zip of the bank, the registry rows and the config. Nothing on this machine changes."""
+    c = db()
+    import zipfile
+    out = Path(a.out).expanduser() if a.out else HOME / "backups" / f"bank-{time.strftime('%Y%m%d-%H%M%S')}.zip"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    rows = [dict(r) for r in c.execute("select * from skills order by name").fetchall()]
+    n = 0
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("registry.json", json.dumps({
+            "version": VERSION, "at": now(), "skills": rows,
+            "tags": [dict(r) for r in c.execute("select * from skill_tags order by skill, tag")],
+            "deployments": [dict(r) for r in c.execute("select * from deployments order by agent, skill")],
+            "workspaces": [dict(r) for r in c.execute("select * from workspaces order by path")]}, indent=1))
+        if CONFIG.is_file():
+            z.write(CONFIG, "config.json")
+        for r in rows:
+            p = bank_path(r["name"])
+            if not (p / "SKILL.md").is_file():
+                continue
+            for f, rel in files_of(p):
+                z.write(f, f"bank/{r['name']}/{rel}")
+            n += 1
+    activity(c, "backup", detail=str(out), result=f"{n} skills")
+    c.commit()
+    if a.json:
+        say(json.dumps({"path": str(out), "skills": n, "bytes": out.stat().st_size}, indent=1))
+    else:
+        say(f"[backup] {n} skill(s), {out.stat().st_size / 1e6:.1f} MB -> {out}")
+
+
+def cmd_restore(a):
+    """Put a bank skill back from one of the copies in cold/ (the newest by default)."""
+    c = db()
+    cfg = config()
+    r = get(c, a.skill)
+    copies = sorted((d for d in COLD.glob(f"{r['name']}.*-*") if d.is_dir() and (d / "SKILL.md").is_file()),
+                    key=lambda d: d.name) if COLD.is_dir() else []
+    if a.list:
+        for d in copies:
+            say(d.name)
+        say(f"{len(copies)} copy/copies of {r['name']} in {COLD}")
+        return
+    if not copies:
+        die(f"{r['name']}: no copy in {COLD}")
+    if a.version:
+        chosen = [d for d in copies if a.version in d.name]
+        if not chosen and a.version.isdigit() and 0 <= int(a.version) < len(copies):
+            chosen = [copies[int(a.version)]]
+        if not chosen:
+            die(f"no copy of {r['name']} matching {a.version!r}; `skills-gate restore {r['name']} --list`")
+        old = chosen[-1]
+    else:
+        old = copies[-1]
+    if not confirm(f"Restore {r['name']} from {old.name}, replacing the bank copy?", a.yes):
+        return
+    origin = Path(f"{old}.origin.json")
+    meta = json.loads(origin.read_text()) if origin.is_file() else {}
+    keep_copy(r["name"], "pre-restore", r)
+    sink = contextlib.redirect_stdout(io.StringIO()) if a.json else contextlib.nullcontext()
+    with sink:
+        register(c, old, force=True, source=meta.get("source", r["source"]), ref=meta.get("ref", r["ref"]),
+                 name=r["name"], kind="restore", up_tree=meta.get("up_tree", ""))
+    activity(c, "restore", r["name"], detail=old.name, result="ok")
+    write_registry(c, cfg)
+    c.commit()
+    if a.json:
+        say(json.dumps({"skill": r["name"], "from": old.name, "restored": True}, indent=1))
+    else:
+        say(f"[restore] {r['name']} from {old.name}")
+
+
 def cmd_status(a):
     cfg = config()
     c = db()
@@ -5273,6 +5920,17 @@ def cmd_status(a):
     say(f"always on: {', '.join(sorted(always_on(cfg)))}")
     for t in c.execute("select skill, scope, on_at from toggles order by scope, skill"):
         say(f"on: {t['skill']:<30} {t['scope']}")
+    for d in c.execute("select * from deployments order by agent, skill"):
+        state = deployment_state(d)
+        if state != d["state"]:
+            c.execute("update deployments set state=?, updated_at=? where skill=? and agent=?",
+                      (state, now(), d["skill"], d["agent"]))
+        say(f"deploy: {d['skill']:<28} {d['agent']:<18} {state}")
+    for agent, d in harness_dirs(cfg).items():
+        unmanaged = [e.name for e in d.iterdir() if (e / "SKILL.md").is_file()
+                     and e.name not in always_on(cfg) and not links_to(e, e.name)]
+        if unmanaged:
+            say(f"unmanaged: {agent}: {', '.join(sorted(unmanaged)[:6])}" + (" ..." if len(unmanaged) > 6 else ""))
     tidy = meta_get(c, "tidy_at")
     say(f"last tidy: {time.strftime('%Y-%m-%d %H:%M', time.localtime(int(tidy))) if tidy else 'never'}")
     peers = json.loads(meta_get(c, "peers") or "{}")
@@ -5281,6 +5939,7 @@ def cmd_status(a):
     drafts = c.execute("select count(*) from distill where status='draft'").fetchone()[0]
     if drafts:
         say(f"skill drafts from your recurring work: {drafts} (skills-gate distill list)")
+    c.commit()
     say("always-loaded listing (tokens): " + ", ".join(f"{k} {v}" for k, v in visible_cost(cfg).items()))
 
 
@@ -5304,6 +5963,15 @@ def cmd_doctor(a):
         say(f"warn {len(pend)} skill(s) unreviewed or changed since review: {', '.join(pend[:8])}")
     if (HOME / "quarantine").is_dir() and any((HOME / "quarantine").iterdir()):
         say(f"note {len(list((HOME / 'quarantine').iterdir()))} skill(s) in quarantine (skills-gate quarantine)")
+    root = project_root()
+    m = read_manifest(root) if (root / MANIFEST).is_file() else {}
+    if m.get("committed"):
+        tracked = subprocess.run(["git", "-C", str(root), "ls-files"], capture_output=True, text=True,
+                                 env=git_env()).stdout.splitlines()
+        for n in m["committed"]:
+            if not any(t.endswith(f"/{n}") for t in tracked):
+                bad += 1
+                say(f"BAD {n}: marked committed in {MANIFEST} but no link is tracked")
     say("doctor: " + ("all good" if not bad else f"{bad} problem(s)"))
     raise SystemExit(1 if bad else 0)
 
@@ -5608,6 +6276,7 @@ def apply_update(c, e: dict, rep: dict, kind: str = "update"):
     keep_copy(e["name"], "pre-update", row)
     register(c, e["dir"], force=True, source=e["source"], ref=e["ref"], kind=kind, name=e["name"], up_tree=e["up_tree"])
     record_review(c, e["name"], rep)
+    activity(c, "update", e["name"], detail=e["source"], result=kind)
 
 
 def already_held(name: str, h: str) -> bool:
@@ -5624,6 +6293,7 @@ def hold_update(c, e: dict, rep: dict) -> Path | None:
     meta = {"source": e["source"], "ref": e["ref"], "lane": e["row"]["lane"], "up_tree": e["up_tree"], "update": True}
     q = quarantine(e["dir"], e["name"], rep, meta)
     event(c, e["name"], "update-held", "; ".join(rep["hold"])[:200])
+    activity(c, "quarantine", e["name"], detail=str(q), result="held")
     return q
 
 
@@ -5734,6 +6404,7 @@ def cmd_rollback(a):
     if meta.get("orig_hash"):
         c.execute("update skills set orig_hash=? where name=?", (meta["orig_hash"], r["name"]))
     skip_version(c, r["name"], bad, "rolled back")
+    activity(c, "rollback", r["name"], detail=old.name, result="ok")
     rm(old)
     origin.unlink(missing_ok=True)
     write_registry(c, cfg)
@@ -6489,6 +7160,8 @@ def cmd_pull(a):
     write_registry(c, config())
     install_gate(config())
     c.commit()
+    activity(c, "sync", detail="pull", result=", ".join(f"{v} {k}" for k, v in st.items()))
+    c.commit()
     say("pull: " + ", ".join(f"{v} {k}" for k, v in st.items()))
     return st
 
@@ -6518,6 +7191,8 @@ def cmd_push(a):
         if attempt == 2:
             die(f"git push failed: {r.stderr.strip()[:300]}")
         say("push: the remote moved meanwhile; merging again")
+    activity(c, "sync", detail="push", result=f"{len(list((SYNC / 'skills').iterdir()))} skills")
+    c.commit()
     say(f"push: bank of {len(list((SYNC / 'skills').iterdir()))} skills sent to {meta_get(c, 'remote')}"
         f" (merged: {', '.join(f'{v} {k}' for k, v in st.items())})")
 
@@ -6893,6 +7568,27 @@ MCP_TOOLS = [
      "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}}},
     {"name": "skills_capability", "description": "List capabilities, or show the capabilities and edges of one "
      "skill.", "inputSchema": {"type": "object", "properties": {"skill": {"type": "string"}}}},
+    {"name": "skills_task", "description": "Plan one task end to end: expert profile, bank skills, market gaps. "
+     "apply=true installs and deploys after the user agrees; the default is a read-only plan.",
+     "inputSchema": {"type": "object", "properties": {
+         "task": {"type": "string"}, "apply": {"type": "boolean"}, "project": {"type": "string"},
+         "global": {"type": "boolean"}, "install": {"type": "integer"}, "agents": {"type": "string"}},
+         "required": ["task"]}},
+    {"name": "skills_provision", "description": "Deploy bank skills to agent folders and/or a project. "
+     "apply=false (the default) only reports what would change.",
+     "inputSchema": {"type": "object", "properties": {
+         "names": {"type": "array", "items": {"type": "string"}}, "agents": {"type": "string"},
+         "project": {"type": "string"}, "global": {"type": "boolean"}, "apply": {"type": "boolean"}}}},
+    {"name": "skills_context", "description": "What the loaded skills cost this project: listing tokens, "
+     "full-body tokens and the context budget.", "inputSchema": {"type": "object", "properties": {
+         "project": {"type": "string"}, "global": {"type": "boolean"}}}},
+    {"name": "skills_preview", "description": "Read a bank skill's SKILL.md and README.md with its source, "
+     "without loading it into the session.", "inputSchema": {"type": "object", "properties": {
+         "name": {"type": "string"}}, "required": ["name"]}},
+    {"name": "skills_workspace", "description": "List, show, add or remove a registered skills root.",
+     "inputSchema": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["list", "show", "add", "remove"]},
+         "path": {"type": "string"}, "kind": {"type": "string"}, "agent": {"type": "string"}}}},
 ]
 
 
@@ -6925,6 +7621,25 @@ def mcp_call(name: str, args: dict) -> tuple[str, bool]:
         "skills_profile": lambda: (["profile", "show", args["name"]] if args.get("name") else ["profile", "list"]),
         "skills_capability": lambda: (["capability", "show", args["skill"]] if args.get("skill")
                                       else ["capability", "list"]),
+        "skills_task": lambda: (["task", args["task"], "--json"]
+                               + (["--yes", "--install", str(args.get("install", 0))]
+                                  if args.get("apply") else ["--dry-run"])
+                               + (["--project", args["project"]] if args.get("project") else [])
+                               + (["--global"] if args.get("global") else [])
+                               + (["--agents", args["agents"]] if args.get("agents") else [])),
+        "skills_provision": lambda: (["provision", *args.get("names", []), "--json"]
+                                     + ([] if args.get("apply") else ["--dry-run"])
+                                     + (["--agents", args["agents"]] if args.get("agents") else [])
+                                     + (["--project", args["project"]] if args.get("project") else [])
+                                     + (["--global"] if args.get("global") else [])),
+        "skills_context": lambda: (["context", "--json"]
+                                   + (["--project", args["project"]] if args.get("project") else [])
+                                   + (["--global"] if args.get("global") else [])),
+        "skills_preview": lambda: ["preview", args["name"], "--json"],
+        "skills_workspace": lambda: (["workspace", args.get("action", "list")]
+                                     + ([args["path"]] if args.get("path") else [])
+                                     + (["--kind", args["kind"]] if args.get("kind") else [])
+                                     + (["--agent", args["agent"]] if args.get("agent") else [])),
     }.get(name)
     if argv is None:
         return f"unknown tool {name}", False
@@ -7130,6 +7845,7 @@ def main(argv=None):
         p.add_argument("--global", dest="glob", action="store_true")
         p.add_argument("--project", help="project folder (default: the git root of the current folder)")
         p.add_argument("--save", action="store_true", help=f"also record it in the project's {MANIFEST}")
+        p.add_argument("--commit", action="store_true", help="stage the project links in git instead of excluding them")
         p.set_defaults(f=fn)
     p = sp.add_parser("preset", help="named skill sets: list | show NAME | save NAME SKILLS | add NAME SKILLS | rm NAME")
     p.add_argument("action", nargs="?", choices=["list", "show", "save", "add", "rm"])
@@ -7315,6 +8031,79 @@ def main(argv=None):
     p.add_argument("--show", type=int, default=10)
     p.set_defaults(f=cmd_bench)
     sp.add_parser("mcp", help="serve search/suggest/use over MCP (stdio)").set_defaults(f=cmd_mcp)
+    for name, fn, hlp in (("deploy", cmd_deploy, "link skills into agent folders (all by default)"),
+                          ("undeploy", cmd_undeploy, "remove skills from agent folders and the deployment record")):
+        p = sp.add_parser(name, help=hlp)
+        p.add_argument("skills", nargs="*")
+        p.add_argument("--lane", action="append", help="every skill in a lane")
+        p.add_argument("--preset", action="append", help="every skill in a preset")
+        p.add_argument("--agents", help="comma-separated agent keys (default: every harness on this machine)")
+        p.add_argument("--project", help="also deploy into this project's skill folders")
+        p.add_argument("--dry-run", action="store_true", help="deploy only: print what would change")
+        p.add_argument("--json", action="store_true")
+        p.set_defaults(f=fn)
+    p = sp.add_parser("provision", help="deploy a set of skills to agents and/or a project, and save the manifest")
+    p.add_argument("targets", nargs="*", help="skill names")
+    p.add_argument("--lane", action="append")
+    p.add_argument("--preset", action="append")
+    p.add_argument("--agents", help="comma-separated agent keys")
+    p.add_argument("--project", help="project folder (default: the git root of the current folder)")
+    p.add_argument("--global", dest="glob", action="store_true", help="deploy to every harness folder")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(f=cmd_provision)
+    p = sp.add_parser("preview", help="print a bank skill's SKILL.md and README.md, with its source")
+    p.add_argument("skill")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(f=cmd_preview)
+    p = sp.add_parser("logs", help="activity log: list | export (zip with CSV and summary)")
+    p.add_argument("action", nargs="?", choices=["list", "export"], default="list")
+    p.add_argument("--days", type=int, default=30)
+    p.add_argument("--limit", type=int, default=40)
+    p.add_argument("--out")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(f=cmd_logs)
+    p = sp.add_parser("task", help="one task in: compose, find market gaps, install and deploy after approval")
+    p.add_argument("task")
+    p.add_argument("--yes", action="store_true", help="install and deploy without asking")
+    p.add_argument("--dry-run", action="store_true", help="show the plan, change nothing")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--offline", dest="offline", action="store_true", help="market from the local catalog or cache")
+    p.add_argument("--live", action="store_true", help="ask the marketplaces now")
+    p.add_argument("--limit", type=int, help="bank skills in the profile")
+    p.add_argument("--market-limit", type=int, default=5, help="market matches to show (default 5)")
+    p.add_argument("--install", type=int, default=1, help="market matches to install with --yes (default 1)")
+    p.add_argument("--agents", help="comma-separated agent keys to deploy to")
+    p.add_argument("--project", help="project folder to deploy into (default: the current git root)")
+    p.add_argument("--global", dest="glob", action="store_true", help="deploy to every harness folder")
+    p.add_argument("--sync", action="store_true", help="push the bank to the peers after a change")
+    p.add_argument("--cwd", help="leave out skills scoped to other projects than this folder")
+    p.set_defaults(f=cmd_task)
+    p = sp.add_parser("import", help="import skills and tags from a skills-manager home (read-only on its DB)")
+    p.add_argument("source", nargs="?", default="skills-manager", choices=["skills-manager"])
+    p.add_argument("--path", help="the skills-manager home (default: ~/.skills-manager)")
+    p.add_argument("--force", action="store_true", help="replace skills already in the bank")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(f=cmd_import)
+    p = sp.add_parser("backup", help="write a portable zip of the bank, registry and config")
+    p.add_argument("--out")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(f=cmd_backup)
+    p = sp.add_parser("restore", help="restore a bank skill from one of the copies in cold/")
+    p.add_argument("skill")
+    p.add_argument("--version", help="a copy name or index (default: newest)")
+    p.add_argument("--list", action="store_true", help="show the available copies")
+    p.add_argument("--yes", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(f=cmd_restore)
+    p = sp.add_parser("context", help="what the loaded skills cost this project: listing, bodies, budget")
+    p.add_argument("--project", help="project folder (default: the git root of the current folder)")
+    p.add_argument("--global", dest="glob", action="store_true", help="count the globally deployed skills instead")
+    p.add_argument("--budget", type=int, help="override context_budget for this report")
+    p.add_argument("--session", help="session id to record with this reading")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(f=cmd_context)
     sp.add_parser("status", help="what is on, where, and what it costs").set_defaults(f=cmd_status)
     sp.add_parser("doctor", help="check the gate links and the bank").set_defaults(f=cmd_doctor)
     sp.add_parser("migrate", help="run the idempotent schema migration").set_defaults(f=cmd_migrate)
