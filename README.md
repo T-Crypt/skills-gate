@@ -433,7 +433,7 @@ your bank to the remote you set. Use a private repo for that remote.
 python3 -m unittest discover -s tests
 ```
 
-72 end-to-end tests run every command in a throwaway home with fake harness folders, local git
+78 end-to-end tests run every command in a throwaway home with fake harness folders, local git
 repos as upstreams, a bare repo as the sync remote, and a faked GitHub for the catalog. CI runs them on Python 3.9 and 3.13.
 
 ## License
