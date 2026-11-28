@@ -67,6 +67,9 @@ skills-gate: banked skills that match this request. If one fits, load it with
    headings. A word that is rare among skill *names* counts extra, so "write a skill" finds
    `skill-creator` even though nearly every description says "skill". Skills already on in the
    project, and the always-on set, never get suggested twice.
+   For a multi-step task, `orchestrate` adds a capability layer: it reads the task's domain,
+   scenario, intent and deliverable, scores each skill's coverage and quality, resolves declared
+   dependencies and conflicts, and selects at most five. It abstains when the signal is weak.
 3. **The agent loads what fits.** `skills-gate use <name>` prints the playbook once and changes
    nothing on disk. `skills-gate on <name>` links it into the project for a run of work, and
    `--save` writes it to the project's `.skills-gate.json`.
@@ -77,10 +80,32 @@ skills-gate: banked skills that match this request. If one fits, load it with
    reaches the bank only after the install scan and your local reviewer have read it; the rest waits
    for you in quarantine.
 
-Harnesses without hooks still see the gate skill. Its body lists every lane and every skill name,
-so an agent can choose without a second call. Harnesses without a shell can use `skills-gate mcp`.
+Harnesses without hooks still see the gate skill. Its body lists the lanes and their counts; `lane
+<name>` lists the names. Keeping names out of the body holds the gate to about 840 tokens when it
+is read, while the always-loaded listing stays at 389. Harnesses without a shell can use
+`skills-gate mcp`.
 
 ## What it does
+
+**Composes an expert profile**
+- **One task, the right disciplines.** `orchestrate "<task>"` reads the task into a domain, a
+  scenario, an intent, a deliverable and a set of required capabilities. It then composes a small
+  team from the bank: a specialist or two, a verification skill, a writer when the task needs a
+  report, and at most one workflow spine. The output names each skill and its load command; it does
+  not print the playbooks.
+- **Precision first.** The selector uses capability coverage, not words alone. It filters by lane
+  domain, requires a core claim for security work, drops near-duplicates, applies declared
+  `requires:` and `conflicts:`, and abstains when no domain or scenario is clear. A dashboard task
+  does not pull a malware analyst; "review this contract" does not pull a code reviewer.
+- **Named profiles, not permanent personas.** `profile list` shows 18 templates (Malware Reverse
+  Engineer, UI/UX Designer, Principal Software Engineer, QA and Verification Engineer, and more) and
+  how much of each the current bank can cover. `profile show <name>` composes one on demand.
+- **Capability metadata.** `capability list`, `show`, `set` and `clear` inspect or override the
+  capabilities inferred from a skill's name, description, headings, tags and front matter. A skill
+  can declare `capabilities:`, `requires:` and `conflicts:` in its SKILL.md.
+- **Measured overhead.** On the 158-skill reference bank a profile is about 600 to 900 tokens, and
+  the budget caps it at 1,400. Composition takes about 200 to 300 ms after the capability index is
+  built; the optional local rerank is off by default and falls back on any error.
 
 **Finds the right skill**
 - **Prompt-time suggestions.** `suggest` ranks the bank for a task; `suggest --hook` reads Claude
@@ -90,8 +115,8 @@ so an agent can choose without a second call. Harnesses without a shell can use 
   recall@k, MRR, and how often a suggestion fires and is right. On 28 real prompts against a
   148-skill bank: recall@3 0.93, and 25 of 26 fired suggestions named a correct skill. That bench
   also tuned the defaults, so treat the numbers as a ceiling until you run your own.
-- **Lanes with names.** The gate skill carries a lane table plus every skill name per lane;
-  `lane <name>` adds one line per skill with size, uses and risk.
+- **Lanes with names.** The gate skill carries a lane table. `lane <name>` lists one line per skill
+  with size, uses and risk.
 
 **Counts real use, everywhere**
 - **Usage from every harness.** `tidy` reads tool calls from Claude Code, Pi, OMP and Codex session
@@ -210,9 +235,9 @@ so an agent can choose without a second call. Harnesses without a shell can use 
   Goose, Kiro, Qwen, Trae, Amp, Antigravity, Droid, Continue, Crush and more), with what is
   installed and what is gated; `--all` shows the rest. `agents add cursor` gates one more. The
   folders added in 0.5 come from skills-manager's adapter table.
-- **MCP.** `skills-gate mcp` serves `skills_suggest`, `skills_use`, `skills_search`, `skills_lane`,
-  `skills_show`, `skills_on` and `skills_off` over stdio. Skip it in harnesses with a shell: the
-  CLI costs no context until called, and seven tool schemas do.
+- **MCP.** `skills-gate mcp` serves `skills_suggest`, `skills_orchestrate`, `skills_profile`,
+  `skills_capability`, `skills_use`, `skills_search`, `skills_lane`, `skills_show`, `skills_on` and
+  `skills_off` over stdio. Skip it in harnesses with a shell: the CLI costs no context until called.
 
 ## The marketplace catalog
 
@@ -283,6 +308,9 @@ more than seeing every skill at once. They can share a machine:
 | `init` | Create the home, config and database; link the gate into every harness folder found |
 | `gate [--dry-run]` / `ungate` | Move every skill behind the gate, keeping the always-on set / put it all back |
 | `suggest "<task>" [--all] [--json]` | The banked skills that fit, ranked; `--hook` for prompt hooks |
+| `orchestrate "<task>" [--profile P] [--limit N] [--budget N] [--json] [--explain]` | A precise expert profile: domains, skills, gaps, verification; abstains when the task is unclear |
+| `profile list` / `profile show NAME` | The 18 profile templates, or one composed from the current bank |
+| `capability list \| show SKILL \| set SKILL CAPS... \| clear SKILL \| rebuild` | Inspect or override the capabilities the orchestrator uses |
 | `hook [--write \| --remove]` | Print, install or remove the Claude Code prompt hook |
 | `use <skill>` | Print a skill's playbook into the session |
 | `on` / `off <skills> [--lane L] [--preset P] [--global] [--save]` | Link skills into a project or every harness |
@@ -327,6 +355,8 @@ to leave it alone.
   "marketplace": ["skills.sh", "gh-skill"],
   "market": {"sources": ["skills.sh"], "repos": ["my-org/agent-skills"], "budget": 400, "revalidate_days": 14},
   "suggest": {"limit": 3, "min_score": 7.0, "ratio": 0.55},
+  "orchestrate": {"max_skills": 5, "min_coverage": 0.60, "budget": 24000, "profile_tokens": 1400,
+                  "rerank": "off", "endpoint": "http://127.0.0.1:8080/v1", "model": ""},
   "trust": {"egress": "deny", "allow_hosts": [], "review_cmd": "", "review_timeout": 600,
             "review_pending": "allow", "nightly_review": 20},
   "distill": {"days": 14, "every_days": 7, "min_sessions": 5, "min_projects": 2, "max_drafts": 3,
@@ -339,6 +369,13 @@ to leave it alone.
 
 `min_score` fits a bank of about 150 skills; skills-gate scales it down for smaller banks. Raise it
 if suggestions feel noisy, and check the effect with `bench`.
+
+`orchestrate.rerank` is `off` by default. Set it to `local` to send a short candidate list to an
+OpenAI-compatible endpoint after the rule-based selection; the endpoint must be loopback or tailnet
+unless `allow_remote` is true. Only names, short descriptions and capability labels are sent. A
+timeout, a bad reply or an unreachable model leaves the rule-based order in place. `max_skills` caps
+the panel, `min_coverage` sets the early stop, and `profile_tokens` trims detail from the printed
+profile before it can grow.
 
 `trust.egress` is `deny` (default), `warn` or `allow`. `allow_hosts` applies to every skill; the
 per-skill approvals live in the database and travel with `push` / `pull`. `review_cmd` gets the
@@ -361,7 +398,8 @@ argument and runs at most once per tidy.
 ```
 ~/.skills-gate/
   config.json        harness folders, always-on skills, sources, thresholds
-  gate.db            registry: skills, lanes, usage, toggles, references, presets, events, the catalog
+  gate.db            registry: skills, lanes, usage, toggles, references, presets, events,
+                     capabilities (skill_caps, skill_edges), the catalog
   bank/<skill>/      every skill (copies, or links to their source)
   cold/<skill>/      removed, pruned and replaced skills; <skill>.pre-update-* copies feed `rollback`
   gated/             what `gate` moved, for `ungate`
@@ -387,7 +425,7 @@ your bank to the remote you set. Use a private repo for that remote.
 python3 -m unittest discover -s tests
 ```
 
-60 end-to-end tests run every command in a throwaway home with fake harness folders, local git
+72 end-to-end tests run every command in a throwaway home with fake harness folders, local git
 repos as upstreams, a bare repo as the sync remote, and a faked GitHub for the catalog. CI runs them on Python 3.9 and 3.13.
 
 ## License

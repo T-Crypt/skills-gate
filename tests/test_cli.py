@@ -20,6 +20,13 @@ def skill(root: Path, name: str, desc: str, body: str = "Do the thing.\n") -> Pa
     return d
 
 
+def skill_meta(root: Path, name: str, desc: str, body: str = "Do the thing.\n", extra: str = "") -> Path:
+    d = root / name
+    d.mkdir(parents=True)
+    (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: \"{desc}\"\n{extra}---\n\n# {name}\n\n{body}")
+    return d
+
+
 def scrub_git_config_env(extra=None):
     """Harnesses inject core.hooksPath and friends via GIT_CONFIG_*; the tests must be hermetic against them."""
     env = {k: v for k, v in os.environ.items() if not re.fullmatch(r"GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+)", k)}
@@ -86,7 +93,8 @@ class GateTest(Base):
         self.assertEqual(self.listing(self.agents), ["keep-me", "skills-gate"])
         gate = (self.claude / "skills-gate" / "SKILL.md").read_text()
         self.assertIn("| media |", gate)
-        self.assertIn("**core**: code-review", gate)  # names per lane, so the agent can pick directly
+        self.assertIn("skills-gate lane <lane>", gate)  # names stay behind a command to keep the gate small
+        self.assertLess(len(gate), 5000)
         self.assertTrue((self.sgh / "bank" / "lab-ops").is_symlink())
 
     def test_ungate_restores(self):
@@ -1211,3 +1219,182 @@ class DistillTest(Base):
         self.assertIn("1 draft(s) wait", self.sg("tidy").stdout)
         self.assertIn("skill drafts from your recurring work: 1", self.sg("status").stdout)
 
+
+
+class OrchestrationTest(Base):
+    """Expert profiles: precision, composition, dependencies, conflicts and the compact interfaces."""
+
+    def setUp(self):
+        super().setUp()
+        root = self.tmp / "expert"
+        skill_meta(root, "binary-triage",
+                   "Static and dynamic analysis of suspicious Windows executables, reverse engineering, IOCs and a "
+                   "malware report.",
+                   "## Static triage\n\n## Dynamic analysis in a sandbox\n\n## IOC extraction\n")
+        skill_meta(root, "report-writer",
+                   "Write technical reports and briefs with evidence, citations and an executive summary.",
+                   "## Structure\n\n## Evidence\n")
+        skill_meta(root, "dashboard-ui",
+                   "Design accessible dashboards and data visualizations with responsive UI and clear typography.",
+                   "## Layout\n\n## Accessibility\n")
+        skill_meta(root, "frontend-build",
+                   "Build React and TypeScript frontends with tests, performance budgets and browser checks.",
+                   "## Components\n\n## Tests\n")
+        skill_meta(root, "a11y-audit",
+                   "Audit web interfaces for WCAG accessibility, keyboard navigation, contrast and screen readers.",
+                   "## Automated audit\n\n## Keyboard\n")
+        skill_meta(root, "architect",
+                   "Sketch software architecture, module boundaries, types and APIs before code.",
+                   "## Types\n\n## Boundaries\n")
+        skill_meta(root, "editor", "Proofread and copy edit prose for spelling, grammar and typos.",
+                   "## Read\n\n## Fix\n")
+        skill_meta(root, "dep-skill", "Deploy the widget service with the dep tool.", "## Deploy\n",
+                   "requires: base-skill\ncapabilities: deployment, infrastructure-as-code\n")
+        skill_meta(root, "base-skill", "Widget internals reference for the widget service.", "## Internals\n",
+                   "capabilities: widget-internals\n")
+        skill_meta(root, "conflict-a", "Deploy the widget service with method alpha.", "## Alpha\n",
+                   "conflicts: conflict-b\ncapabilities: deployment\n")
+        skill_meta(root, "conflict-b", "Deploy the widget service with method beta.", "## Beta\n",
+                   "capabilities: deployment\n")
+        skill_meta(root, "media-use", "Edit any video by conversation. Transcribe, cut, color grade and caption.",
+                   "## Cut\n\n## Captions\n")
+        skill_meta(root, "tdd", "Write the failing test first, then the fix.", "## Red\n\n## Green\n")
+        skill_meta(root, "implement", "Implement a feature in code with tests and a clean diff.",
+                   "## Build\n\n## Test\n")
+        self.sg("add", str(root))
+        self.sg("reindex")
+
+    def test_malware_task_is_precise(self):
+        task = "Investigate this suspicious Windows executable and determine whether it is malicious"
+        d = json.loads(self.sg("orchestrate", task, "--json").stdout)
+        self.assertTrue(d["ok"])
+        self.assertEqual(d["analysis"]["domains"][0]["id"], "security")
+        self.assertIn("malware-triage", [x["id"] for x in d["analysis"]["scenarios"]])
+        self.assertEqual(d["analysis"]["profiles"][0]["id"], "malware-reverse-engineer")
+        names = [x["name"] for x in d["selected"]]
+        self.assertIn("binary-triage", names)
+        self.assertIn("report-writer", names)
+        self.assertNotIn("video-cut", names)
+        self.assertNotIn("dashboard-ui", names)
+        self.assertLessEqual(d["profile_tokens"], 1400)
+        text = self.sg("orchestrate", task).stdout
+        self.assertIn("Malware Reverse Engineer", text)
+        self.assertIn("## Verification", text)
+        self.assertIn("record provenance", text)
+
+    def test_dashboard_task_covers_design_frontend(self):
+        d = json.loads(self.sg("orchestrate", "Build a production-quality dashboard for monitoring infrastructure",
+                               "--json").stdout)
+        self.assertTrue(d["ok"])
+        self.assertIn("ui-ux-designer", [x["id"] for x in d["analysis"]["profiles"]])
+        names = [x["name"] for x in d["selected"]]
+        self.assertIn("dashboard-ui", names)
+        self.assertIn("frontend-build", names)
+        self.assertNotIn("binary-triage", names)
+        self.assertNotIn("report-writer", names)
+
+    def test_profile_list_and_show(self):
+        items = json.loads(self.sg("profile", "list", "--json").stdout)
+        ids = [x["id"] for x in items]
+        self.assertGreaterEqual(len(ids), 17)
+        self.assertIn("malware-reverse-engineer", ids)
+        self.assertIn("ui-ux-designer", ids)
+        mal = json.loads(self.sg("profile", "show", "malware-reverse-engineer", "--json").stdout)
+        self.assertIn("binary-triage", [x["name"] for x in mal["selected"]])
+
+    def test_capability_set_and_clear(self):
+        before = json.loads(self.sg("capability", "show", "binary-triage", "--json").stdout)
+        self.assertIn("malware-analysis", [x["cap"] for x in before["capabilities"]])
+        self.sg("capability", "set", "binary-triage", "custom-cap")
+        after = json.loads(self.sg("capability", "show", "binary-triage", "--json").stdout)
+        self.assertIn({"cap": "custom-cap", "weight": 1.0, "source": "user"}, after["capabilities"])
+        self.sg("capability", "clear", "binary-triage")
+        cleared = json.loads(self.sg("capability", "show", "binary-triage", "--json").stdout)
+        self.assertNotIn("custom-cap", [x["cap"] for x in cleared["capabilities"]])
+
+    def test_dependencies_are_loaded_and_conflicts_are_not(self):
+        d = json.loads(self.sg("orchestrate", "deploy the widget service", "--json").stdout)
+        names = [x["name"] for x in d["selected"]]
+        self.assertIn("dep-skill", names)
+        self.assertIn("base-skill", names)
+        self.sg("capability", "set", "conflict-a", "video-production")
+        self.sg("capability", "set", "conflict-b", "video-production")
+        c = json.loads(self.sg("orchestrate", "make the video", "--profile", "media-producer", "--json").stdout)
+        picked = [x["name"] for x in c["selected"]]
+        self.assertFalse("conflict-a" in picked and "conflict-b" in picked, picked)
+
+    def test_review_without_code_abstains(self):
+        d = json.loads(self.sg("orchestrate", "review this contract for legal risk", "--json").stdout)
+        self.assertTrue(d["abstain"])
+        self.assertFalse(d["ok"])
+
+    def test_feature_build_selects_implementation(self):
+        d = json.loads(self.sg("orchestrate", "build a REST API in Python", "--json").stdout)
+        self.assertIn("implement", [x["name"] for x in d["selected"]])
+
+    def test_abstains_on_a_vague_task_and_keeps_a_typo_small(self):
+        vague = json.loads(self.sg("orchestrate", "hello there friend", "--json").stdout)
+        self.assertFalse(vague["ok"])
+        self.assertTrue(vague["abstain"])
+        typo = json.loads(self.sg("orchestrate", "fix a typo in the README", "--json").stdout)
+        self.assertEqual([x["name"] for x in typo["selected"]], ["editor"])
+
+    def test_mcp_exposes_orchestrate(self):
+        msgs = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
+                "name": "skills_orchestrate", "arguments": {
+                    "task": "Investigate this suspicious Windows executable and determine whether it is malicious"}}}]
+        out = self.sg("mcp", inp="".join(json.dumps(m) + "\n" for m in msgs)).stdout
+        res = {r["id"]: r for r in map(json.loads, out.splitlines())}
+        self.assertIn("skills_orchestrate", [t["name"] for t in res[2]["result"]["tools"]])
+        self.assertIn("Malware Reverse Engineer", res[3]["result"]["content"][0]["text"])
+
+    def test_hook_profile_line_is_compact(self):
+        payload = {"prompt": "Investigate this suspicious Windows executable and determine whether it is malicious",
+                   "cwd": str(self.project), "session_id": "s1", "hook_event_name": "UserPromptSubmit"}
+        out = self.sg("suggest", "--hook", inp=json.dumps(payload)).stdout
+        self.assertIn("expert profile", out)
+        self.assertLess(len(out), 900)
+
+    def test_local_rerank_gets_names_not_playbooks(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        seen = {}
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length", "0"))
+                seen["body"] = self.rfile.read(n).decode()
+                body = json.dumps({"choices": [{"message": {"content": '{"order": [0, 1, 2]}'}}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            self.set_config(orchestrate={"rerank": "local", "model": "test",
+                                         "endpoint": f"http://127.0.0.1:{server.server_port}/v1",
+                                         "timeout": 5})
+            r = self.sg("orchestrate", "Investigate this suspicious Windows executable and determine whether it "
+                                        "is malicious", "--json")
+            self.assertTrue(json.loads(r.stdout)["selected"])
+            self.assertIn("binary-triage", seen.get("body", ""))
+            self.assertNotIn("## Dynamic analysis", seen.get("body", ""))
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_rerank_failure_falls_back(self):
+        self.set_config(orchestrate={"rerank": "local", "endpoint": "http://127.0.0.1:9/v1", "timeout": 1})
+        r = self.sg("orchestrate", "Investigate this suspicious Windows executable and determine whether it is "
+                                    "malicious", "--json")
+        self.assertTrue(json.loads(r.stdout)["selected"])
