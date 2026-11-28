@@ -243,7 +243,7 @@ Goal: one task enters, a precise expert profile comes out, and the gate stays sm
 - MCP: `skills_orchestrate`, `skills_profile`, `skills_capability`.
 - Optional local rerank, off by default, loopback or tailnet only, JSON-only, hard fallback.
 
-Check: `python3 -m unittest discover -s tests` (72 tests, 72 pass). Measured overhead is in
+Check: `python3 -m unittest discover -s tests` (78 tests, 78 pass). Measured overhead is in
 `AUDIT.md`: 389 tokens of always-loaded listing, 840 for the gate body, 610 to 721 for a profile,
 180 to 300 ms after the capability index is built.
 

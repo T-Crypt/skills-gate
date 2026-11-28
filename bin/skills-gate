@@ -797,9 +797,9 @@ SCENARIOS = {
                    "check the chart against the source data", "measure load time"],
         "safety": ["no misleading chart scale"]},
     "page-build": {"label": "Page or site build", "deliverable": "design",
-        "core": ["ui-ux", "visual-design", "anti-generic-ui", "frontend-engineering", "accessibility"],
+        "core": ["anti-generic-ui", "ui-ux", "visual-design", "frontend-engineering", "accessibility"],
         "match": r"\b(website|landing page|web page|site|hero|redesign|web design)\b",
-        "caps": ["ui-ux", "visual-design", "anti-generic-ui", "frontend-engineering", "responsive-design",
+        "caps": ["anti-generic-ui", "ui-ux", "visual-design", "frontend-engineering", "responsive-design",
                  "accessibility", "design-critique"],
         "profiles": ["ui-ux-designer", "technical-writer"],
         "verify": ["render at multiple widths", "check contrast, focus and labels", "review the screenshot cold",
@@ -1086,7 +1086,7 @@ TOOL_HINTS = {cap: spec[3] for cap, spec in CAPABILITIES.items() if len(spec) > 
 # Names that act as a workflow spine. At most one is selected, because their instructions overlap by design.
 WORKFLOW_NAMES = {"poteto-mode", "figure-it-out", "orchestration", "wayfinder", "to-spec", "plan", "sharpen",
                   "swarm", "arena", "triage", "enyo-engagement", "skill-creator", "interrogate", "handback",
-                  "aphotic-sync-dev"}
+                  "aphotic-sync-dev", "reflect"}
 RETIRED_NAMES = {"strata-ops"}  # retired services should not be composed into a live profile
 VERIFY_NAMES = {"tdd", "code-review", "benchmark-checklist", "interrogate", "audit", "test", "verify",
                 "prove-it-works"}
@@ -2302,8 +2302,17 @@ def compose(c, cfg: dict, analysis: dict, limit: int | None = None, budget: int 
             if cand["role"] == "workflow" and analysis.get("complexity") != "high":
                 cand["suppressed"] = "workflow skills are added only for complex tasks"
                 continue
+            if cand["role"] == "workflow" and scenario_core:
+                prim = SCENARIO_PRIMARY.get(analysis["scenarios"][0]["id"], [primary_cap])
+                if not (set(cand["caps"]) & scenario_core) and not any(cand["caps"].get(c, 0) >= 0.5
+                                                                         for c in prim if c):
+                    cand["suppressed"] = "workflow does not cover the task's core"
+                    continue
             if cand["role"] == "principle" and analysis.get("complexity") != "high":
                 cand["suppressed"] = "principles are added only for complex tasks"
+                continue
+            if cand["role"] == "principle" and scenario_core and not (set(cand["caps"]) & scenario_core):
+                cand["suppressed"] = "principle does not cover the task's core"
                 continue
             if cand["role"] == "principle" and any(s["role"] == "principle" for s in selected):
                 cand["suppressed"] = "another principle is already selected"
@@ -2315,6 +2324,13 @@ def compose(c, cfg: dict, analysis: dict, limit: int | None = None, budget: int 
                 cand["suppressed"] = f"near-duplicate of {near}"
                 continue
             cand_domains = {CAPABILITIES[c][1] for c in cand["caps"] if c in CAPABILITIES}
+            if cand["role"] == "specialist":
+                too_many = next((d for d in cand_domains if sum(
+                    1 for s in selected if s["role"] == "specialist" and d in {
+                        CAPABILITIES[c][1] for c in s["caps"] if c in CAPABILITIES}) >= 2), None)
+                if too_many:
+                    cand["suppressed"] = f"already two specialists in {too_many}"
+                    continue
             security = bool(analysis.get("scenarios")) and analysis["scenarios"][0]["id"] in SECURITY_SCENARIOS
             outside_limit = 1 if security else (2 if any(d["id"] == "report" for d in analysis.get("deliverables", [])) else 1)
             if focus and cand["role"] == "specialist" and not (cand_domains & focus):

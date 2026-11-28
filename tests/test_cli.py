@@ -1333,6 +1333,9 @@ class OrchestrationTest(Base):
         skill_meta(root, "tdd", "Write the failing test first, then the fix.", "## Red\n\n## Green\n")
         skill_meta(root, "implement", "Implement a feature in code with tests and a clean diff.",
                    "## Build\n\n## Test\n")
+        skill_meta(root, "hallmark",
+                   "Design distinctive websites and pages that do not look AI generated, with visual design, "
+                   "typography and accessibility.", "## Direction\n\n## Review\n")
         self.sg("add", str(root))
         self.sg("reindex")
 
@@ -1364,6 +1367,12 @@ class OrchestrationTest(Base):
         self.assertIn("frontend-build", names)
         self.assertNotIn("binary-triage", names)
         self.assertNotIn("report-writer", names)
+
+    def test_page_build_prefers_hallmark(self):
+        d = json.loads(self.sg("orchestrate", "Build a landing page for a coffee shop", "--json").stdout)
+        names = [x["name"] for x in d["selected"]]
+        self.assertIn("hallmark", names)
+        self.assertNotIn("binary-triage", names)
 
     def test_profile_list_and_show(self):
         items = json.loads(self.sg("profile", "list", "--json").stdout)
