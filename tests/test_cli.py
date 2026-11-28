@@ -340,6 +340,9 @@ class RemoteTest(Base):
 
     def setUp(self):
         super().setUp()
+        # These tests exercise the older local-review policy; the secure default has its own test below.
+        self.set_config(trust={"egress": "deny", "allow_hosts": [], "review_cmd": "", "review_timeout": 600,
+                               "review_pending": "allow", "nightly_review": 20})
         self.up = self.tmp / "upstream"
         skill(self.up / "skills", "pdf-tools", "Fill and split PDF files", "Version one.\n")
         bad = skill(self.up / "skills", "helper", "Sets up a helper tool")
@@ -348,6 +351,15 @@ class RemoteTest(Base):
         git("add", "-A", cwd=self.up)
         git("commit", "-qm", "one", cwd=self.up)
         self.url = f"file://{self.up}"
+
+    def test_unattended_remote_install_blocks_without_a_reviewer(self):
+        self.set_config(trust={"egress": "deny", "allow_hosts": [], "review_cmd": "", "review_timeout": 600,
+                               "review_pending": "block", "nightly_review": 20})
+        out = self.sg("add", self.url, "--yes", "--only", "pdf-tools").stdout
+        self.assertIn("[held]", out)
+        self.assertNotEqual(self.sg("show", "pdf-tools", ok=False).returncode, 0)
+        self.sg("add", self.url, "--yes", "--only", "pdf-tools", "--allow-risky")
+        self.assertIn("pdf-tools", self.sg("show", "pdf-tools").stdout)
 
     def test_remote_add_needs_yes_and_blocks_risky(self):
         r = self.sg("add", self.url, ok=False)
@@ -1060,6 +1072,8 @@ class NightlyUpdateTest(Base):
         self.assertIn("Version one.", self.bank_md.read_text())
 
     def test_without_a_reviewer_or_with_local_edits_nothing_changes_unattended(self):
+        self.set_config(trust={"egress": "deny", "allow_hosts": [], "review_cmd": "", "review_timeout": 600,
+                               "review_pending": "allow", "nightly_review": 20})
         self.sg("add", self.url, "--yes")
         self.bump("Version two.\n")
         self.assertIn("no local reviewer configured", self.sg("tidy").stdout)
@@ -1336,6 +1350,12 @@ class OrchestrationTest(Base):
         skill_meta(root, "hallmark",
                    "Design distinctive websites and pages that do not look AI generated, with visual design, "
                    "typography and accessibility.", "## Direction\n\n## Review\n")
+        skill_meta(root, "appsec-review",
+                   "Review applications for OWASP Top 10, secure SDLC, SAST and supply chain security issues.",
+                   "## Threat model\n\n## Findings\n")
+        skill_meta(root, "hunt-sigma",
+                   "Write Sigma and YARA detection rules and hunt threats in SIEM telemetry and EDR data.",
+                   "## Hypothesis\n\n## Rule\n")
         self.sg("add", str(root))
         self.sg("reindex")
 
@@ -1373,6 +1393,72 @@ class OrchestrationTest(Base):
         names = [x["name"] for x in d["selected"]]
         self.assertIn("hallmark", names)
         self.assertNotIn("binary-triage", names)
+
+    def test_profile_levels_are_distinct(self):
+        task = "Investigate this suspicious Windows executable and determine whether it is malicious"
+        sizes = []
+        for level in ("L0", "L1", "L2"):
+            d = json.loads(self.sg("orchestrate", task, "--level", level, "--json").stdout)
+            self.assertEqual(d["level"], level)
+            sizes.append(d["profile_tokens"])
+        self.assertLessEqual(sizes[0], sizes[1])
+        self.assertLessEqual(sizes[1], sizes[2])
+        self.assertLess(sizes[0], sizes[2])
+
+    def test_security_scenarios_and_capabilities(self):
+        d = json.loads(self.sg("orchestrate", "Review this web app for OWASP and secure SDLC gaps",
+                               "--json").stdout)
+        self.assertIn("appsec-review", [x["id"] for x in d["analysis"]["scenarios"]])
+        caps = [x["cap"] for x in d["analysis"]["requirements"]]
+        self.assertIn("application-security", caps)
+        caps_json = json.loads(self.sg("capability", "list", "--json").stdout)
+        flat = [x["cap"] for group in caps_json.values() for x in group]
+        self.assertIn("application-security", flat)
+        self.assertIn("threat-hunting", self.sg("capability", "list").stdout)
+
+    def test_automation_domain(self):
+        d = json.loads(self.sg("orchestrate", "Automate the nightly backup with a bash script and cron",
+                               "--json").stdout)
+        self.assertEqual(d["analysis"]["domains"][0]["id"], "automation")
+        self.assertIn("automation-build", [x["id"] for x in d["analysis"]["scenarios"]])
+        caps = [x["cap"] for x in d["analysis"]["requirements"]]
+        self.assertIn("scripting", caps)
+
+    def test_use_warns_when_review_is_stale(self):
+        self.sg("gate")
+        p = self.sgh / "bank" / "binary-triage" / "SKILL.md"
+        p.write_text(p.read_text() + "\nlocal note\n")
+        out = self.sg("use", "binary-triage").stdout
+        self.assertIn("changed since its last review", out)
+
+    def test_outcome_and_trust_are_recorded(self):
+        d = json.loads(self.sg("outcome", "binary-triage", "pass", "--note", "good call", "--json").stdout)
+        self.assertEqual(d["successes"], 1)
+        trust = json.loads(self.sg("trust", "binary-triage", "--json").stdout)[0]
+        self.assertEqual(trust["successes"], 1)
+        self.assertIn("quality", trust)
+        self.assertTrue(trust["review_current"])
+
+    def test_orchestration_bench_metrics(self):
+        cases = self.tmp / "cases.jsonl"
+        cases.write_text(json.dumps({"prompt": "Investigate this suspicious Windows executable",
+                                     "expect": "binary-triage"}) + "\n")
+        d = json.loads(self.sg("bench", str(cases), "--orchestrate", "--json").stdout)
+        for key in ("recall@1", "recall@3", "precision@1", "precision@3", "mrr", "false_activation",
+                    "missed_capability", "abstain_accuracy"):
+            self.assertIn(key, d)
+
+    def test_duplicates_and_gaps(self):
+        root = self.tmp / "dupes"
+        skill_meta(root, "twin-a", "Review pull requests for bugs, security issues and missing tests with clear findings.")
+        skill_meta(root, "twin-b", "Review pull requests for bugs, security issues and missing tests with clear findings.")
+        self.sg("add", str(root))
+        self.sg("reindex")
+        d = json.loads(self.sg("duplicates", "--json").stdout)
+        self.assertTrue(any({x["a"], x["b"]} == {"twin-a", "twin-b"} for x in d))
+        self.sg("orchestrate", "Assess Active Directory and Entra ID identity security", "--json")
+        gaps = json.loads(self.sg("gaps", "--json").stdout)
+        self.assertTrue(any(x["cap"] == "identity-security" for x in gaps))
 
     def test_profile_list_and_show(self):
         items = json.loads(self.sg("profile", "list", "--json").stdout)

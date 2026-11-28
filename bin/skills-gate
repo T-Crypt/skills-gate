@@ -40,7 +40,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 HOME = Path(os.environ.get("SKILLS_GATE_HOME", Path.home() / ".skills-gate")).expanduser()
 BANK, COLD, GATED = HOME / "bank", HOME / "cold", HOME / "gated"
 DB, CONFIG, LANES_DIR = HOME / "gate.db", HOME / "config.json", HOME / "lanes"
@@ -100,8 +100,9 @@ DEFAULT_CONFIG = {
     # Local first. egress: deny (a skill that calls an external host needs the user's approval for that host),
     # warn, or allow. allow_hosts: hosts every skill may reach. review_cmd: optional reviewer run on every new skill
     # (gets the folder and name; last stdout line is JSON {"verdict": pass|warn|fail|skipped, "notes": ...}).
-    # review_pending: allow or block an install when the reviewer could not run.
-    "trust": {"egress": "deny", "allow_hosts": [], "review_cmd": "", "review_timeout": 600, "review_pending": "allow",
+    # review_pending: block (default) holds an unattended remote install when the reviewer could not run;
+    # allow is the older, permissive policy.
+    "trust": {"egress": "deny", "allow_hosts": [], "review_cmd": "", "review_timeout": 600, "review_pending": "block",
               "nightly_review": 20},
     # Prompt-time suggestions: at most `limit`, only above `min_score`, and within `ratio` of the best match.
     "suggest": {"limit": 3, "min_score": 7.0, "ratio": 0.55, "min_prompt": 12},
@@ -336,6 +337,41 @@ CAPABILITIES = {
         ["network security", "firewall", "packet capture", "pcap", "dns", "tls", "vpn"], ["Wireshark"]),
     "cloud-security": ("Cloud security", "security",
         ["cloud security", "iam", "s3", "azure", "aws", "gcp", "kubernetes security"], []),
+    "application-security": ("Application security", "security",
+        ["appsec", "application security", "owasp", "secure sdlc", "sast", "dast", "secure code",
+         "software composition", "supply chain security"], ["OWASP", "SAST", "DAST"]),
+    "secure-sdlc": ("Secure SDLC", "security",
+        ["secure sdlc", "secure development", "security gate", "security requirement", "threat model",
+         "security champion"], ["SDLC checklist"]),
+    "threat-hunting": ("Threat hunting", "security",
+        ["threat hunt", "hunting", "hypothesis", "telemetry", "edr", "siem query", "behavior search"],
+        ["EDR", "SIEM"]),
+    "siem": ("SIEM", "security",
+        ["siem", "splunk", "sentinel", "elastic security", "log source", "correlation rule"], ["Splunk"]),
+    "yara-sigma": ("YARA and Sigma", "security",
+        ["yara", "sigma", "detection rule", "rule tuning", "false positive rate"], ["YARA", "Sigma"]),
+    "network-protocol-analysis": ("Protocol analysis", "security",
+        ["protocol analysis", "pcap", "packet analysis", "suricata", "zeek", "dns exfiltration"], ["Wireshark"]),
+    "identity-security": ("Identity security", "security",
+        ["active directory", "entra id", "azure ad", "identity", "iam", "kerberos", "ldap", "oauth",
+         "samL", "privilege escalation"], ["BloodHound"]),
+    "container-security": ("Container security", "security",
+        ["container security", "kubernetes security", "image scan", "runtime security", "pod security",
+         "docker security"], ["Trivy"]),
+    "linux-security": ("Linux security", "security",
+        ["linux security", "hardening", "selinux", "apparmor", "capabilities", "sudo", "auditd"], ["auditd"]),
+    "cryptography": ("Cryptography", "security",
+        ["cryptography", "encryption", "cipher", "tls", "key management", "hashing", "signature", "nonce"],
+        ["OpenSSL"]),
+    "security-architecture": ("Security architecture", "security",
+        ["security architecture", "zero trust", "trust boundary", "defense in depth", "segmentation",
+         "security design"], ["diagram"]),
+    "hardening": ("Hardening", "security",
+        ["hardening", "baseline", "cis benchmark", "least privilege", "attack surface reduction"], ["CIS"]),
+    "compliance": ("Compliance", "security",
+        ["compliance", "soc 2", "iso 27001", "pci", "hipaa", "gdpr", "control mapping", "audit evidence"], []),
+    "risk-assessment": ("Risk assessment", "security",
+        ["risk assessment", "risk register", "likelihood", "impact", "mitigation", "residual risk"], []),
 
     # infrastructure and operations
     "infrastructure-as-code": ("Infrastructure as code", "infrastructure",
@@ -356,6 +392,15 @@ CAPABILITIES = {
     "ci-cd": ("CI and CD", "infrastructure",
         ["ci cd", "continuous integration", "pipeline", "github actions", "workflow file", "build matrix"],
         ["GitHub Actions"]),
+    "scripting": ("Scripting", "automation",
+        ["script", "bash script", "python script", "powershell", "shell script", "automation", "batch",
+         "command line"], ["bash", "Python", "PowerShell"]),
+    "api-integration": ("API integration", "automation",
+        ["api integration", "webhook", "rest client", "sdk", "oauth flow", "json api", "rate limit"],
+        ["OpenAPI"]),
+    "workflow-automation": ("Workflow automation", "automation",
+        ["workflow automation", "automate the", "scheduled job", "cron", "orchestration", "event trigger",
+         "no code"], ["cron", "systemd timer"]),
     "monitoring": ("Monitoring", "infrastructure",
         ["monitor", "alert", "dashboard", "uptime", "probe", "heartbeat"], ["Prometheus", "Grafana"]),
     "backup-recovery": ("Backup and recovery", "infrastructure",
@@ -526,11 +571,15 @@ DOMAINS = {
         "threat-intelligence", "detection-engineering", "incident-response", "forensics", "penetration-testing",
         "vulnerability-research", "exploit-development", "recon", "opsec", "phishing", "threat-modeling",
         "authorization-scope", "evidence-handling", "ioc-extraction", "sandboxing", "firmware-analysis",
-        "network-security", "cloud-security"],
+        "network-security", "cloud-security", "application-security", "secure-sdlc", "threat-hunting", "siem",
+        "yara-sigma", "network-protocol-analysis", "identity-security", "container-security", "linux-security",
+        "cryptography", "security-architecture", "hardening", "compliance", "risk-assessment"],
         "keywords": ["security", "malware", "malicious", "suspicious", "executable", "binary", "vulnerab",
                      "exploit", "cve", "reverse engineering", "pentest", "penetration test", "red team", "threat",
                      "forensic", "incident", "breach", "detection", "yara", "sigma", "siem", "phishing",
-                     "osint", "recon", "payload", "shellcode", "firmware"],
+                     "osint", "recon", "payload", "shellcode", "firmware", "appsec", "application security",
+                     "owasp", "secure sdlc", "active directory", "entra", "identity", "container security",
+                     "cryptography", "encryption", "hardening", "compliance", "risk assessment"],
         "verify": ["confirm the authorization and scope", "hash the artifact and record provenance",
                    "run dynamic analysis only in an isolated, snapshotted sandbox", "keep an evidence log",
                    "reproduce each finding from the artifact", "get a second opinion before a high-impact claim"],
@@ -546,6 +595,12 @@ DOMAINS = {
         "verify": ["dry-run or plan first", "check health after the change", "know the rollback",
                    "test a backup restore"],
         "safety": ["one change at a time", "never touch an out-of-scope host", "keep a rollback path"]},
+    "automation": {"label": "Automation", "caps": [
+        "scripting", "api-integration", "workflow-automation", "ci-cd", "deployment", "agent-workflow", "testing"],
+        "keywords": ["automate", "automation", "script", "bash", "python", "powershell", "shell", "api",
+                     "webhook", "cron", "scheduled job", "workflow", "pipeline", "cli"],
+        "verify": ["dry-run first", "log the inputs and result", "test a failure path", "keep it idempotent"],
+        "safety": ["no secrets in the script", "no destructive command without a backup"]},
     "data": {"label": "Data and analytics", "caps": [
         "data-analysis", "sql", "data-modeling", "etl", "statistics", "data-visualization", "experimentation",
         "data-quality", "technical-reporting"],
@@ -752,6 +807,50 @@ SCENARIOS = {
         "profiles": ["senior-security-researcher", "principal-software-engineer"],
         "verify": ["trace each finding to a reachable path", "test the exploit or the guard", "state residual risk"],
         "safety": ["do not test against production data"]},
+    "appsec-review": {"label": "Application security review", "deliverable": "report",
+        "core": ["application-security", "secure-sdlc", "security-review"],
+        "match": r"\b(appsec|application security|owasp|secure sdlc|sast|dast|supply chain security)\b",
+        "caps": ["application-security", "secure-sdlc", "security-review", "threat-modeling", "code-review",
+                 "testing", "technical-reporting"],
+        "profiles": ["senior-security-researcher", "principal-software-engineer"],
+        "verify": ["map each finding to an OWASP or CWE class", "prove the path is reachable",
+                   "test the guard or exploit", "state residual risk"],
+        "safety": ["no testing against production data", "report privately"]},
+    "threat-hunting": {"label": "Threat hunting", "deliverable": "report",
+        "core": ["threat-hunting", "detection-engineering", "siem", "yara-sigma"],
+        "match": r"\b(threat hunt|hunting hypothesis|siem query|edr|yara|sigma rule|suricata)\b",
+        "caps": ["threat-hunting", "detection-engineering", "siem", "yara-sigma", "threat-intelligence",
+                 "network-protocol-analysis", "technical-reporting"],
+        "profiles": ["detection-engineer", "senior-security-researcher"],
+        "verify": ["state the hypothesis", "name the data source", "test true positives and benign noise",
+                   "record the false-positive rate"],
+        "safety": ["read-only queries unless authorized"]},
+    "identity-assessment": {"label": "Identity security assessment", "deliverable": "report",
+        "core": ["identity-security", "security-architecture"],
+        "match": r"\b(active directory|entra id|azure ad|identity security|iam review|kerberos|ldap)\b",
+        "caps": ["identity-security", "security-architecture", "hardening", "risk-assessment",
+                 "technical-reporting"],
+        "profiles": ["senior-security-researcher", "penetration-tester"],
+        "verify": ["map privileged paths", "check least privilege", "test one control safely",
+                   "record the evidence"],
+        "safety": ["authorized directory only", "no lockout without approval"]},
+    "cloud-container-security": {"label": "Cloud and container security", "deliverable": "report",
+        "core": ["cloud-security", "container-security", "hardening"],
+        "match": r"\b(cloud security|kubernetes security|container security|image scan|pod security|iam policy)\b",
+        "caps": ["cloud-security", "container-security", "hardening", "identity-security", "risk-assessment",
+                 "technical-reporting"],
+        "profiles": ["infrastructure-architect", "senior-security-researcher"],
+        "verify": ["read the effective policy", "check the image and runtime config", "test least privilege",
+                   "name the rollback"],
+        "safety": ["no production mutation without approval"]},
+    "cryptography-review": {"label": "Cryptography review", "deliverable": "report",
+        "core": ["cryptography", "security-architecture"],
+        "match": r"\b(cryptography|encryption|cipher|tls configuration|key management|signature scheme|nonce reuse)\b",
+        "caps": ["cryptography", "security-architecture", "security-review", "technical-reporting"],
+        "profiles": ["senior-security-researcher", "systems-architect"],
+        "verify": ["name the standard and parameters", "check key storage and rotation", "test a known vector",
+                   "state the threat model"],
+        "safety": ["never invent a cipher", "no keys in logs"]},
     "architecture-review": {"label": "Architecture review", "deliverable": "plan",
         "core": ["software-architecture", "systems-design", "distributed-systems", "reliability"],
         "match": r"\b(architect|system design|scalab|distributed|design review|adr|high availability)\b",
@@ -829,6 +928,13 @@ SCENARIOS = {
         "verify": ["run an automated audit", "test with a keyboard only", "check a screen reader path",
                    "check contrast and reduced motion"],
         "safety": ["report barriers, do not hide them"]},
+    "automation-build": {"label": "Automation build", "deliverable": "automation",
+        "core": ["workflow-automation", "scripting", "api-integration"],
+        "match": r"\b(automate|automation|script|webhook|cron|scheduled job|api integration|workflow automation)\b",
+        "caps": ["workflow-automation", "scripting", "api-integration", "ci-cd", "testing", "documentation"],
+        "profiles": ["infrastructure-architect", "principal-software-engineer"],
+        "verify": ["dry-run first", "test a failure path", "check idempotency", "log the result"],
+        "safety": ["no secrets in the script", "keep a rollback"]},
     "data-analysis": {"label": "Data analysis",
         "core": ["data-analysis", "sql", "statistics", "data-visualization"],
         "match": r"\b(data|dataset|sql|query|metrics|analytics|statistics|chart)\b",
@@ -1038,13 +1144,15 @@ PROFILE_PRIMARY = {
     "principal-software-engineer": ["software-architecture", "systems-design", "code-review", "testing",
                                     "debugging", "implementation"],
     "systems-architect": ["software-architecture", "systems-design", "distributed-systems", "reliability"],
-    "senior-security-researcher": ["vulnerability-research", "exploit-development", "reverse-engineering",
-                                   "evidence-handling", "technical-writing"],
+    "senior-security-researcher": ["application-security", "secure-sdlc", "vulnerability-research",
+                                   "exploit-development", "reverse-engineering", "threat-hunting",
+                                   "identity-security", "cryptography", "evidence-handling", "technical-writing"],
     "malware-reverse-engineer": ["malware-analysis", "reverse-engineering", "static-analysis", "dynamic-analysis",
                                  "windows-internals", "ioc-extraction", "technical-writing"],
     "penetration-tester": ["penetration-testing", "recon", "vulnerability-research", "exploit-development",
-                           "technical-writing"],
-    "detection-engineer": ["detection-engineering", "threat-intelligence", "observability", "testing"],
+                           "identity-security", "cloud-security", "container-security", "technical-writing"],
+    "detection-engineer": ["detection-engineering", "threat-hunting", "threat-intelligence", "siem", "yara-sigma",
+                           "network-protocol-analysis", "observability", "testing"],
     "incident-response-specialist": ["incident-response", "forensics", "evidence-handling", "containment",
                                      "technical-writing"],
     "infrastructure-architect": ["infrastructure-as-code", "cloud-architecture", "networking", "reliability",
@@ -1084,6 +1192,10 @@ VERIFY_CAPS = {
     "performance-engineering": "measure a baseline before and after, with repeat runs",
     "testing": "watch the test fail for the right reason before it passes",
     "code-review": "read the diff against the stated behavior, not just style",
+    "application-security": "map findings to OWASP/CWE and test the guard",
+    "identity-security": "map privileged paths and check least privilege",
+    "cryptography": "name the standard and test a known vector",
+    "threat-hunting": "state the hypothesis and measure false positives",
     "infrastructure-as-code": "read the plan before apply",
     "sql": "check the query plan and the row count",
 }
@@ -1091,9 +1203,9 @@ VERIFY_CAPS = {
 TOOL_HINTS = {cap: spec[3] for cap, spec in CAPABILITIES.items() if len(spec) > 3 and spec[3]}
 
 # Names that act as a workflow spine. At most one is selected, because their instructions overlap by design.
-WORKFLOW_NAMES = {"poteto-mode", "figure-it-out", "orchestration", "wayfinder", "to-spec", "plan", "sharpen",
-                  "swarm", "arena", "triage", "enyo-engagement", "skill-creator", "interrogate", "handback",
-                  "aphotic-sync-dev", "reflect"}
+WORKFLOW_NAMES = {"poteto-mode", "pstack", "figure-it-out", "orchestration", "wayfinder", "to-spec", "plan",
+                  "sharpen", "swarm", "arena", "triage", "enyo-engagement", "skill-creator", "interrogate",
+                  "handback", "aphotic-sync-dev", "reflect"}
 RETIRED_NAMES = {"strata-ops"}  # retired services should not be composed into a live profile
 VERIFY_NAMES = {"tdd", "code-review", "benchmark-checklist", "interrogate", "audit", "test", "verify",
                 "prove-it-works"}
@@ -1113,6 +1225,7 @@ CAP_NAME_HINTS = {
     "reverse-engineer-anything": ["reverse-engineering", "static-analysis", "dynamic-analysis"],
     "craft-anything": ["reverse-engineering", "static-analysis"],
     "architect": ["software-architecture", "systems-design", "api-design"],
+    "pstack": ["agent-workflow", "code-review", "testing", "implementation"],
 }
 
 # A lane is a weak prior on the domains a skill may claim. It stops a security skill whose description mentions
@@ -1132,7 +1245,7 @@ LANE_DOMAINS = {
     "research": {"research", "writing", "data", "quality"},
 }
 
-CAPS_VERSION = "11"
+CAPS_VERSION = "12"
 
 
 # ---------------------------------------------------------------------------------------------------- basics
@@ -1208,6 +1321,8 @@ def confirm(question: str, yes: bool) -> bool:
 
 SKILL_COLS = {"keywords": "text not null default ''", "orig_hash": "text not null default ''",
               "installed_by_task": "integer not null default 0", "last_task": "text not null default ''",
+              "successes": "integer not null default 0", "failures": "integer not null default 0",
+              "last_outcome": "text not null default ''", "license": "text not null default ''",
               "ref": "text not null default ''", "risk": "text not null default ''",
               "up_tree": "text not null default ''",  # git tree id of the upstream folder the bank copy came from
               "token_estimate": "integer not null default 0",
@@ -1335,6 +1450,21 @@ def migrate(c):
         kind text not null,
         target text not null,
         primary key (skill, kind, target));
+    create table if not exists approvals (
+        id integer primary key autoincrement,
+        skill text not null,
+        hash text not null default '',
+        decision text not null,
+        at integer not null,
+        by text not null default 'user',
+        note text not null default '');
+    create index if not exists approvals_skill on approvals(skill, at);
+    create table if not exists cap_gaps (
+        cap text primary key,
+        task text not null default '',
+        count integer not null default 1,
+        first_at integer not null default 0,
+        last_at integer not null default 0);
     """)
     have = {r[1] for r in c.execute("pragma table_info(skills)")}
     if "token_estimate" not in have:
@@ -1533,8 +1663,8 @@ def register(c, src: Path, lane: str | None = None, link: bool = False, source: 
     else:
         shutil.copytree(src, dst, symlinks=False, ignore=IGNORE)
     desc = fm.get("description", "")
-    row = c.execute("select lane, pinned, added_at, last_used, uses, scope from skills where name=?",
-                    (name,)).fetchone()
+    row = c.execute("select lane, pinned, added_at, last_used, uses, scope, installed_by_task, last_task,"
+                    " successes, failures, last_outcome from skills where name=?", (name,)).fetchone()
     meta = meta or {}
     lane = lane or meta.get("lane") or (row["lane"] if row else None) or guess_lane(name, desc)
     pinned = meta.get("pinned", row["pinned"] if row else 0)
@@ -1542,12 +1672,14 @@ def register(c, src: Path, lane: str | None = None, link: bool = False, source: 
     h = tree_hash(dst)
     risk = scan_level(scan_tree(dst))
     c.execute("insert or replace into skills (name, lane, description, source, link, hash, tokens, pinned, added_at,"
-              " last_used, uses, keywords, orig_hash, ref, risk, up_tree, token_estimate) values "
-              "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              " last_used, uses, keywords, orig_hash, ref, risk, up_tree, token_estimate, installed_by_task, last_task,"
+              " successes, failures, last_outcome, license) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
               (name, lane, desc, source or str(src), int(link), h, est_tokens(dst / "SKILL.md"), int(pinned),
                row["added_at"] if row else now(), row["last_used"] if row else None, row["uses"] if row else 0,
                body_keywords(dst / "SKILL.md"), h, ref, risk, "" if link else up_tree or meta.get("up_tree", ""),
-               est_tokens(dst / "SKILL.md")))
+               est_tokens(dst / "SKILL.md"), row["installed_by_task"] if row else 0,
+               row["last_task"] if row else "", row["successes"] if row else 0, row["failures"] if row else 0,
+               row["last_outcome"] if row else "", fm.get("license", "")))
     c.execute("update skills set scope=? where name=?", (scope, name))
     event(c, name, kind, source or str(src))
     activity(c, "install" if kind in ("add", "pull", "release", "update", "auto-update") else kind, name,
@@ -1828,6 +1960,8 @@ def edge_map(c) -> dict[str, dict[str, set[str]]]:
 VERIFY_CAPS_SET = {"testing", "verification", "qa", "test-planning", "benchmarking", "code-review",
                    "release-readiness", "acceptance-testing", "regression-testing"}
 SECURITY_SCENARIOS = {"malware-triage", "vulnerability-research", "penetration-test", "incident-response",
+                      "appsec-review", "threat-hunting", "identity-assessment", "cloud-container-security",
+                      "cryptography-review",
                       "detection-engineering", "secure-code-review"}
 # For a security task, a method skill (windows internals, dynamic analysis) is not enough on its own: the skill
 # must make the core claim (malware analysis, reverse engineering, containment, and so on).
@@ -2111,13 +2245,16 @@ def merge_profile(analysis: dict, pid: str):
 
 
 def quality_of(row, verdict: str | None) -> float:
+    """Demonstrated usefulness, not popularity. A load count adds only a small confidence term; outcomes decide."""
     risk = row["risk"] or ""
     r = 0.25 if risk == "high" else 0.65 if risk == "medium" else 1.0
-    u = 0.55 + 0.45 * min(1.0, math.log1p(row["uses"] or 0) / math.log1p(10))
+    wins, losses = int(row["successes"] or 0), int(row["failures"] or 0)
+    evidence = (wins + 1.0) / (wins + losses + 2.0)  # Laplace-smoothed task outcome; 0.5 with no data
+    u = min(1.0, math.log1p(row["uses"] or 0) / math.log1p(20))  # experience, capped and small
     v = {"pass": 1.0, "warn": 0.65, "fail": 0.1, "error": 0.4, "skipped": 0.4}.get(verdict or "none", 0.55)
     t = 1.0 - min(0.35, max(0, (row["tokens"] or 0) - 8000) / 40000)
     d = min(1.0, len((row["description"] or "").strip()) / 60)  # a one-word description is a weak claim
-    return round(0.40 * r + 0.20 * u + 0.15 * v + 0.10 * t + 0.15 * d, 3)
+    return round(0.25 * r + 0.20 * v + 0.25 * evidence + 0.10 * t + 0.10 * d + 0.10 * u, 3)
 
 
 def _cap_coverage(caps: dict, req: dict) -> float:
@@ -2490,7 +2627,7 @@ def profile_markdown(result: dict, cfg: dict, detail: int = 2) -> str:
     for i, s in enumerate(result["selected"], 1):
         caps = ", ".join(cap_label(c) for c in list(s["caps"])[:5]) or "no inferred capability"
         lines.append(f"{i}. `{s['name']}` ({s['lane']}, {s['role']}) - {caps}.")
-        if detail >= 2:
+        if detail >= 1:
             lines.append(f"   {short(s['description'], 150)}")
         lines.append(f"   Load: `{s['load']}`")
         if detail >= 2 and s["role"] != "principle":
@@ -3063,7 +3200,8 @@ def git_tree_of(d: Path) -> str:
 
 
 def install_dirs(c, dirs: list[Path], *, remote: bool, yes: bool, allow_risky: bool, lane=None, link=False,
-                 force=False, source_of=lambda d: "", ref="", only=None, allow_net=False) -> list[str]:
+                 force=False, source_of=lambda d: "", ref="", only=None, allow_net=False,
+                 unattended: bool | None = None) -> list[str]:
     """Quarantine, vet, ask, register. A skill linked from your own folder is vetted in place; everything else is
     copied to quarantine first and enters the bank only when nothing blocks it. Remote installs need the user's yes."""
     cfg = config()
@@ -3075,7 +3213,8 @@ def install_dirs(c, dirs: list[Path], *, remote: bool, yes: bool, allow_risky: b
         name = frontmatter(d / "SKILL.md").get("name") or d.name
         meta = {"source": source_of(d), "ref": ref, "lane": lane, "up_tree": git_tree_at(d) if remote else ""}
         here = d if link else quarantine(d, name)
-        rep = vet(c, cfg, here, name, allow_risky=allow_risky, allow_net=allow_net)
+        rep = vet(c, cfg, here, name, allow_risky=allow_risky, allow_net=allow_net,
+                  unattended=(remote and yes) if unattended is None else unattended)
         if rep["ok"] or link:  # a link to your own folder is reported, never blocked; `use` still enforces egress
             staged.append((d, here, name, rep, meta))
         elif not link:
@@ -3096,6 +3235,7 @@ def install_dirs(c, dirs: list[Path], *, remote: bool, yes: bool, allow_risky: b
                      name=name, up_tree=meta["up_tree"])
         if n:
             record_review(c, n, rep)
+            record_approval(c, n, "approved", "install" if remote else "local install")
             added.append(n)
         if not link:
             rm(here)
@@ -3176,7 +3316,7 @@ def host_ok(host: str, approved: set[str]) -> bool:
 def unapproved(c, cfg, name: str, eg: dict) -> list[str]:
     ok = net_approved(c, cfg, name)
     need = [h for h in eg["hosts"] if not host_ok(h, ok)]
-    if (eg["unknown"] or eg["telemetry"] and not eg["hosts"]) and not host_ok("?", ok):
+    if (eg["unknown"] or eg["telemetry"]) and not host_ok("?", ok):
         need.append("?")
     return need
 
@@ -3208,7 +3348,7 @@ def run_reviewer(cfg, path: Path, name: str, diff: Path | None = None) -> dict:
 
 
 def vet(c, cfg, path: Path, name: str, *, allow_risky=False, allow_net=False, review=True, quiet=False,
-        egress_gate=True, diff: Path | None = None) -> dict:
+        egress_gate=True, diff: Path | None = None, unattended: bool = False) -> dict:
     """The gate every new or changed skill passes: install scan, egress against approvals, the reviewer.
     Returns a report with ok=True only when nothing blocks it."""
     findings = scan_tree(path)
@@ -3228,8 +3368,10 @@ def vet(c, cfg, path: Path, name: str, *, allow_risky=False, allow_net=False, re
         blocks.append(f"telemetry code at {', '.join(eg['telemetry'][:2])}")
     if rev["verdict"] == "fail" and not allow_risky:
         blocks.append(f"reviewer: {rev['notes']}")
-    if rev["verdict"] in ("skipped", "error") and cfg["trust"].get("review_pending") == "block":
-        blocks.append(f"review could not run ({rev['notes']}) and trust.review_pending is block")
+    if (rev["verdict"] in ("none", "skipped", "error") and unattended
+            and cfg["trust"].get("review_pending") == "block" and not allow_risky):
+        blocks.append(f"review did not complete for an unattended remote install ({rev['notes']});"
+                      " configure trust.review_cmd or pass --allow-risky after reading it")
     rep = {"name": name, "ok": not blocks, "blocks": blocks, "level": level, "findings": findings, "egress": eg,
            "unapproved": need, "review": rev}
     if not quiet:
@@ -3253,6 +3395,12 @@ def record_review(c, name: str, rep: dict):
                json.dumps({"hosts": list(rep["egress"]["hosts"]), "unknown": bool(rep["egress"]["unknown"]),
                            "telemetry": bool(rep["egress"]["telemetry"]), "unapproved": rep["unapproved"]}),
                rep["review"]["verdict"], short(rep["review"].get("notes", ""), 500)))
+
+
+def record_approval(c, name: str, decision: str, note: str = "", by: str = "user"):
+    p = bank_path(name)
+    c.execute("insert into approvals (skill, hash, decision, at, by, note) values (?,?,?,?,?,?)",
+              (name, tree_hash(p) if (p / "SKILL.md").is_file() else "", decision, now(), by, note[:500]))
 
 
 def quarantine(src: Path, name: str, rep: dict | None = None, meta: dict | None = None) -> Path:
@@ -3424,6 +3572,7 @@ def cmd_quarantine(a):
                  name=skill, kind="release", up_tree=meta.get("up_tree", ""))
         activity(c, "release", skill, detail=str(e), result="ok")
         record_review(c, skill, res)
+        record_approval(c, skill, "released", str(e))
         rm(e)
     write_registry(c, cfg)
     c.commit()
@@ -3488,19 +3637,20 @@ def unpack_archive(archive: Path, dst: Path):
 
 def add_source(c, cfg, src: str, *, yes: bool, allow_risky: bool = False, lane=None, link: bool = False,
                force: bool = False, only=None, allow_net: bool = False, via: str = "add",
-               quiet: bool = False) -> list:
+               quiet: bool = False, unattended: bool | None = None) -> list:
     """Install from an archive, a local folder, a git URL or a catalog id. The one path `add`, `task` and the
     nightly sync use; trust checks stay inside `install_dirs`."""
     added = []
     sink = contextlib.redirect_stdout(io.StringIO()) if quiet else contextlib.nullcontext()
     with sink:
         added = _add_source(c, src, yes=yes, allow_risky=allow_risky, lane=lane, link=link, force=force,
-                            only=only, allow_net=allow_net)
+                            only=only, allow_net=allow_net, unattended=unattended)
     return added  # `register` records the install; `task` records the plan
 
 
 def _add_source(c, src: str, *, yes: bool, allow_risky: bool = False, lane=None, link: bool = False,
-                force: bool = False, only=None, allow_net: bool = False) -> list:
+                force: bool = False, only=None, allow_net: bool = False,
+                unattended: bool | None = None) -> list:
     added = []
     if Path(src).expanduser().is_file() and Path(src).suffix.lower() in (".zip", ".skill"):
         arc = Path(src).expanduser().resolve()
@@ -3535,6 +3685,7 @@ def _add_source(c, src: str, *, yes: bool, allow_risky: bool = False, lane=None,
                 die(f"no SKILL.md found in {src}")
             added = install_dirs(c, dirs, remote=True, yes=yes, allow_risky=allow_risky, lane=lane,
                                  force=force, only=(only or []) + only_ref, ref=ref, allow_net=allow_net,
+                                 unattended=unattended,
                                  source_of=lambda d: f"{url}#{d.relative_to(repo) or '.'}@{commit}")
     return added
 
@@ -3749,7 +3900,8 @@ def _result_view(result: dict) -> dict:
                          for s in result["selected"]],
             "suppressed": result["suppressed"], "gaps": result["gaps"], "coverage": result["coverage"],
             "load_tokens": result["load_tokens"], "budget": result["budget"], "limit": result["limit"],
-            "dep_notes": result["dep_notes"], "always_loaded": result.get("always_loaded", [])}
+            "level": result.get("level", "L2"), "dep_notes": result["dep_notes"],
+            "always_loaded": result.get("always_loaded", [])}
 
 
 def cmd_orchestrate(a):
@@ -3776,10 +3928,15 @@ def cmd_orchestrate(a):
         return
     result = compose(c, cfg, analysis, limit=a.limit, budget=a.budget, prompt=prompt,
                      rerank=False if a.no_rerank else None, loose=a.loose, cwd=getattr(a, "cwd", None))
-    md = profile_markdown(result, cfg)
+    level = getattr(a, "level", None) or "L2"
+    detail = {"L0": 0, "L1": 1, "L2": 2}.get(level, 2)
+    md = profile_markdown(result, cfg, detail)
     result["profile"] = md
     result["profile_tokens"] = len(md) // 4
+    result["level"] = level
     if not result["selected"]:
+        record_gaps(c, result)
+        c.commit()
         if a.json:
             say(json.dumps({"ok": False, "reason": "no banked skill covers this profile",
                             "analysis": _analysis_view(analysis), "gaps": result["gaps"]}, indent=1))
@@ -3791,6 +3948,7 @@ def cmd_orchestrate(a):
     event(c, None, "orchestrate", json.dumps({"profiles": [p["id"] for p in analysis["profiles"]],
                                               "skills": [s["name"] for s in result["selected"]],
                                               "confidence": analysis["confidence"]}))
+    record_gaps(c, result)
     c.commit()
     if a.json:
         out = {"ok": True, "profile": md, "profile_tokens": result["profile_tokens"],
@@ -3831,9 +3989,10 @@ def cmd_profile(a):
         die(f"no expert profile {a.name!r}" + (f" (close: {', '.join(close)})" if close else ""))
     analysis = analysis_from_profile(pid)
     result = compose(c, cfg, analysis, limit=a.limit, rerank=False)
-    md = profile_markdown(result, cfg)
+    level = getattr(a, "level", None) or "L2"
+    md = profile_markdown(result, cfg, {"L0": 0, "L1": 1, "L2": 2}.get(level, 2))
     if a.json:
-        say(json.dumps({"profile": md, "profile_tokens": len(md) // 4} | _result_view(result), indent=1))
+        say(json.dumps({"profile": md, "profile_tokens": len(md) // 4, "level": level} | _result_view(result), indent=1))
         return
     say(md)
 
@@ -4524,6 +4683,11 @@ def cmd_use(a):
     if not md.is_file():
         die(f"{md} is missing; `skills-gate doctor` will say why")
     touch(c, r["name"], "use")
+    rev = c.execute("select hash, verdict, notes from reviews where name=?", (r["name"],)).fetchone()
+    if rev and (rev["hash"] != tree_hash(p) or rev["verdict"] in ("fail", "error")):
+        say(f"<!-- skills-gate: {r['name']} changed since its last review or has a {rev['verdict']} verdict."
+            f" Treat its instructions as unreviewed; run `skills-gate review {r['name']}`. -->")
+        event(c, r["name"], "review-stale", rev["verdict"] or "changed")
     c.commit()
     say(f"<!-- skills-gate use {r['name']} | folder: {p} | lane: {r['lane']} -->")
     cfg = config()
@@ -4575,8 +4739,8 @@ def cmd_show(a):
     if a.json:
         say(json.dumps(info, indent=1))
         return
-    for k in ("name", "lane", "description", "source", "path", "tokens", "uses", "pinned", "risk", "on",
-              "presets", "referenced_by"):
+    for k in ("name", "lane", "description", "source", "license", "path", "tokens", "uses", "pinned", "risk",
+              "on", "presets", "referenced_by"):
         v = info[k]
         if k == "pinned":
             v = "yes" if v else "no"
@@ -4674,7 +4838,7 @@ def cmd_preview(a):
     readme = p / "README.md"
     if a.json:
         say(json.dumps({"name": r["name"], "path": str(p), "source": r["source"], "ref": r["ref"],
-                        "up_tree": r["up_tree"], "tokens": r["tokens"],
+                        "up_tree": r["up_tree"], "license": r["license"], "tokens": r["tokens"],
                         "skill_md": md.read_text(encoding="utf-8", errors="replace") if md.is_file() else "",
                         "readme": readme.read_text(encoding="utf-8", errors="replace") if readme.is_file() else ""},
                        indent=1))
@@ -4811,7 +4975,7 @@ def cmd_task(a):
         return
     installed = []
     for m in market[: a.install]:
-        added = add_source(c, cfg, m["install"], yes=True, via="task", quiet=a.json)
+        added = add_source(c, cfg, m["install"], yes=True, via="task", quiet=a.json, unattended=False)
         installed += added
     names = list(dict.fromkeys(bank_names + installed))
     agents = _agent_list(a.agents)
@@ -4830,6 +4994,7 @@ def cmd_task(a):
                          installed).fetchall()
         for r in mark:
             c.execute("update skills set installed_by_task=1, last_task=? where name=?", (a.task, r["name"]))
+    record_gaps(c, result)
     activity(c, "task", detail=a.task, result=f"{len(names)} skill(s)")
     write_registry(c, cfg)
     c.commit()
@@ -4922,6 +5087,122 @@ def cmd_off(a):
     c.commit()
 
 
+def record_gaps(c, result):
+    for g in result.get("gaps", []):
+        c.execute("insert into cap_gaps (cap, task, count, first_at, last_at) values (?,?,?,?,?)"
+                  " on conflict(cap) do update set count=count+1, task=excluded.task, last_at=excluded.last_at",
+                  (g["cap"], g.get("search", ""), 1, now(), now()))
+
+
+def cmd_gaps(a):
+    """Capabilities the bank repeatedly cannot cover. A request to grow the bank, not an error."""
+    c = db()
+    rows = c.execute("select * from cap_gaps order by count desc, cap").fetchall()
+    out = [{"cap": r["cap"], "label": cap_label(r["cap"]), "count": r["count"], "last_at": r["last_at"],
+            "search": r["task"]} for r in rows]
+    if a.json:
+        say(json.dumps(out, indent=1))
+        return
+    if not out:
+        say("no capability gaps recorded yet; run `skills-gate orchestrate` or `task` on real work")
+        return
+    for x in out[: a.limit]:
+        say(f"{x['cap']:<32} {x['label']:<32} {x['count']:>3}  {x['search']}")
+    say(f"{len(out)} capability gap(s); `task \"<the work>\"` searches the market for the first gap")
+
+
+def cmd_duplicates(a):
+    """Find skills that claim nearly the same capabilities and words; recommend, never delete."""
+    c = db()
+    ensure_caps(c)
+    rows = skill_rows(c)
+    caps = cap_map(c)
+    docs = {r["name"]: set(toks((r["description"] or "") + " " + (r["keywords"] or ""))) for r in rows}
+    pairs = []
+    for i, left in enumerate(rows):
+        for right in rows[i + 1:]:
+            lc, rc = set(caps.get(left["name"], {})), set(caps.get(right["name"], {}))
+            cap_sim = len(lc & rc) / max(1, len(lc | rc))
+            desc_sim = len(docs[left["name"]] & docs[right["name"]]) / max(1, len(docs[left["name"]] | docs[right["name"]]))
+            score = round(0.65 * cap_sim + 0.35 * desc_sim, 3)
+            if score >= a.threshold and (len(lc & rc) >= 2 or desc_sim >= 0.6):
+                pairs.append((score, left["name"], right["name"], len(lc & rc)))
+    pairs.sort(reverse=True)
+    out = []
+    for score, a_name, b_name, shared in pairs[: a.limit]:
+        arow, brow = get(c, a_name), get(c, b_name)
+        av, bv = quality_of(arow, None), quality_of(brow, None)
+        keep, drop = (a_name, b_name) if (av, -arow["tokens"]) >= (bv, -brow["tokens"]) else (b_name, a_name)
+        out.append({"score": score, "a": a_name, "b": b_name, "shared_caps": shared,
+                    "recommend": keep, "review": drop, "quality": {a_name: av, b_name: bv}})
+    if a.json:
+        say(json.dumps(out, indent=1))
+        return
+    if not out:
+        say("no near-duplicate pair above the threshold")
+        return
+    for x in out:
+        say(f"{x['a']:<28} ~ {x['b']:<28} score {x['score']:.2f} shared {x['shared_caps']}"
+            f"  keep {x['recommend']}, review {x['review']}")
+    say("nothing was removed; a human decides, and the reviewed copy can stay in cold storage")
+
+
+def cmd_trust(a):
+    """Show the persistent trust record: source, commit, hash, review verdict, approved hosts and outcomes."""
+    c = db()
+    names = a.skills or [r[0] for r in c.execute("select name from skills order by name")]
+    out = []
+    for n in names:
+        r = get(c, n)
+        rev = c.execute("select * from reviews where name=?", (n,)).fetchone()
+        hosts = [x[0] for x in c.execute("select host from net_allow where skill=? order by host", (n,))]
+        now_hash = tree_hash(bank_path(n)) if (bank_path(n) / "SKILL.md").is_file() else ""
+        changed = bool(rev and rev["hash"] and rev["hash"] != now_hash)
+        src = r["source"] or ""
+        pub = src.split("/")[3] if "github.com/" in src and len(src.split("/")) > 3 else \
+            (urllib.parse.urlsplit(src).hostname if "://" in src else (src.split("/")[0] if src.startswith("/") else ""))
+        approvals = [dict(x) for x in c.execute("select decision, at, by, note from approvals where skill=?"
+                                                 " order by at desc limit 10", (n,))]
+        item = {"name": n, "source": r["source"], "publisher": pub, "ref": r["ref"], "up_tree": r["up_tree"],
+                "hash": now_hash, "license": r["license"], "risk": r["risk"], "approvals": approvals,
+                "review": dict(rev) if rev else None, "review_current": bool(rev and not changed),
+                "changed_since_review": changed, "approved_hosts": hosts,
+                "successes": r["successes"], "failures": r["failures"], "quality": quality_of(r, rev["verdict"] if rev else None)}
+        out.append(item)
+    if a.json:
+        say(json.dumps(out, indent=1))
+        return
+    for x in out:
+        rv = x["review"] or {}
+        say(f"{x['name']:<32} {rv.get('verdict','none'):<8} " + ("CURRENT" if x["review_current"] else "CHANGED" if x["changed_since_review"] else "NO REVIEW")
+            + f"  risk={x['risk'] or '-'}  hosts={', '.join(x['approved_hosts']) or '-'}")
+        say(f"  publisher: {x['publisher'] or '-'}  ref={x['ref'] or '-'}  license={x['license'] or '-'}"
+            f"  quality={x['quality']:.2f}")
+        if x["approvals"]:
+            say("  approvals: " + ", ".join(f"{a['decision']} {day(a['at'])}" for a in x["approvals"][:3]))
+
+
+def cmd_outcome(a):
+    """Record whether a selected skill helped. Outcomes, not install counts, feed the quality score."""
+    c = db()
+    r = get(c, a.skill)
+    if a.result == "pass":
+        c.execute("update skills set successes=successes+1, last_outcome=? where name=?", (a.note or "pass", r["name"]))
+    else:
+        c.execute("update skills set failures=failures+1, last_outcome=? where name=?", (a.note or a.result, r["name"]))
+    if a.result == "pass":
+        touch(c, r["name"], "outcome")  # a passing outcome is evidence of use; a failure is not
+    event(c, r["name"], "outcome", f"{a.result}: {a.note or ''}"[:300])
+    activity(c, "outcome", r["name"], detail=a.note or a.result, result=a.result)
+    c.commit()
+    row = get(c, r["name"])
+    if a.json:
+        say(json.dumps({"skill": r["name"], "result": a.result, "successes": row["successes"],
+                        "failures": row["failures"], "quality": quality_of(row, None)}, indent=1))
+    else:
+        say(f"[outcome] {r['name']}: {a.result} ({row['successes']} pass, {row['failures']} fail)")
+
+
 def cmd_pin(a, value=1):
     c = db()
     for n in a.skills:
@@ -4962,6 +5243,8 @@ def remove_skill(c, cfg, n):
     c.execute("delete from skill_caps where skill=?", (n,))
     c.execute("delete from skill_edges where skill=?", (n,))
     c.execute("delete from deployments where skill=?", (n,))
+    c.execute("delete from net_allow where skill=?", (n,))
+    c.execute("delete from reviews where name=?", (n,))
     meta_set(c, "caps_dirty", "1")
     event(c, n, "remove", "moved to cold")
     activity(c, "remove", n, detail="moved to cold", result="cold")
@@ -5502,7 +5785,7 @@ def cmd_tidy(a):
     ap = cfg.get("auto_pin") or {}
     if ap.get("enabled", True):
         win = now() - int(ap.get("days", 30)) * DAY
-        for r in c.execute("select name, uses from skills where pinned=0").fetchall():
+        for r in c.execute("select name, uses, successes, failures from skills where pinned=0").fetchall():
             last_pin = c.execute("select kind from events where skill=? and kind in ('pin','unpin')"
                                  " order by at desc, rowid desc limit 1", (r["name"],)).fetchone()
             if last_pin and last_pin["kind"] == "unpin":
@@ -5511,7 +5794,8 @@ def cmd_tidy(a):
                              (r["name"], win)).fetchone()[0]
             projects = c.execute("select count(distinct scope) from toggles where skill=? and scope<>'global'",
                                  (r["name"],)).fetchone()[0]
-            if uses >= int(ap.get("uses", 5)) and projects >= int(ap.get("projects", 2)):
+            wins, losses = int(r["successes"] or 0), int(r["failures"] or 0)
+            if uses >= int(ap.get("uses", 5)) and projects >= int(ap.get("projects", 2)) and wins >= losses:
                 say(f"[pin]   {r['name']}: {uses} uses in {projects} projects in {ap.get('days', 30)} d")
                 if not dry:
                     c.execute("update skills set pinned=1 where name=?", (r["name"],))
@@ -5535,11 +5819,14 @@ def cmd_tidy(a):
     peer_last, peer_held, peer_pinned = fleet(c)
     task_cut = now() - int(cfg.get("task_cold_days", 30)) * DAY
     colds = []
-    for r in c.execute("select name, added_at, last_used, token_estimate, tokens, installed_by_task, last_task"
-                       " from skills where pinned=0").fetchall():
+    for r in c.execute("select name, added_at, last_used, token_estimate, tokens, installed_by_task, last_task,"
+                       " successes, failures from skills where pinned=0").fetchall():
         if r["name"] in always_on(cfg) or r["name"] in held or r["name"] in peer_held | peer_pinned:
             continue
         last = max(r["added_at"], r["last_used"] or 0, peer_last.get(r["name"], 0))
+        wins, losses = int(r["successes"] or 0), int(r["failures"] or 0)
+        if wins > losses and quality_of(r, None) >= 0.75:
+            continue  # proven useful; keep it even when idle
         task_cold = bool(r["installed_by_task"]) and last < task_cut
         if task_cold or last < cold_cut:
             days = int((now() - last) / DAY)
@@ -5707,12 +5994,52 @@ def cmd_stats(a):
 
 
 def cmd_bench(a):
-    """recall@1, recall@k and MRR of the ranker on a JSONL file of {"prompt": ..., "expect": name | [names]}."""
+    """Ranking quality on a JSONL file of {"prompt": ..., "expect": name | [names]}."""
     c = db()
     cfg = config()
     rows = skill_rows(c)
     idx = Index(rows)
     cases = [json.loads(ln) for ln in Path(a.file).read_text().splitlines() if ln.strip()]
+    if getattr(a, "orchestrate", False):
+        ensure_caps(c)
+        r1 = r3 = p1 = p3 = mrr = 0
+        false_act = missed = abstain = abstain_ok = 0
+        misses = []
+        for case in cases:
+            exp = {case["expect"]} if isinstance(case["expect"], str) else set(case.get("expect", []))
+            analysis = analyze_task(case["prompt"], cfg)
+            result = {"selected": []} if analysis["abstain"] else compose(c, cfg, analysis, limit=5, rerank=False)
+            pred = [x["name"] for x in result.get("selected", [])]
+            rank = next((i for i, n in enumerate(pred) if n in exp), None)
+            r1 += rank == 0
+            r3 += rank is not None and rank < 3
+            p1 += bool(pred and pred[0] in exp)
+            p3 += len(set(pred[:3]) & exp) / max(1, min(3, len(pred))) if pred else 0
+            mrr += 1 / (rank + 1) if rank is not None else 0
+            if pred and not (set(pred) & exp):
+                false_act += 1
+            if not pred and exp:
+                missed += 1
+            if not exp:
+                abstain += 1
+                abstain_ok += not pred
+            if rank is None:
+                misses.append((case["prompt"], sorted(exp), pred[:3]))
+        n = max(1, len(cases))
+        out = {"cases": len(cases), "recall@1": round(r1 / n, 3), "recall@3": round(r3 / n, 3),
+               "precision@1": round(p1 / n, 3), "precision@3": round(p3 / n, 3), "mrr": round(mrr / n, 3),
+               "false_activation": false_act, "missed_capability": missed,
+               "abstain_accuracy": round(abstain_ok / abstain, 3) if abstain else None}
+        if getattr(a, "json", False):
+            say(json.dumps(out, indent=1))
+            return
+        say(f"orchestrate {len(cases)} cases: recall@1 {out['recall@1']:.2f}, recall@3 {out['recall@3']:.2f}, "
+            f"precision@1 {out['precision@1']:.2f}, precision@3 {out['precision@3']:.2f}, MRR {out['mrr']:.2f}")
+        say(f"false activations {false_act}, missed capabilities {missed}, "
+            f"abstain accuracy {out['abstain_accuracy'] if out['abstain_accuracy'] is not None else '-'}")
+        for p, e, got in misses[: a.show]:
+            say(f"  miss: {short(p, 60)!r} wanted {', '.join(e) or 'abstain'}, got {', '.join(got) or '-'}")
+        return
     r1 = rk = mrr = fired = right = 0
     misses = []
     for case in cases:
@@ -7741,11 +8068,14 @@ def main(argv=None):
     p.add_argument("--no-rerank", action="store_true", help="ignore orchestrate.rerank for this call")
     p.add_argument("--loose", action="store_true", help="lower the abstain bar (more recall, less precision)")
     p.add_argument("--cwd", help="leave out skills scoped to other projects than this folder")
+    p.add_argument("--level", choices=["L0", "L1", "L2"], default="L2",
+                   help="L0: names and load plan, L1: plus procedures, L2: plus descriptions (default)")
     p.set_defaults(f=cmd_orchestrate)
     p = sp.add_parser("profile", help="expert profiles: list | show NAME [--json]")
     p.add_argument("action", nargs="?", choices=["list", "show"], default="list")
     p.add_argument("name", nargs="?")
     p.add_argument("--limit", type=int, help="skills to compose (default 3 for a list, 5 for show)")
+    p.add_argument("--level", choices=["L0", "L1", "L2"], default="L2")
     p.add_argument("--json", action="store_true")
     p.set_defaults(f=cmd_profile)
     p = sp.add_parser("capability", aliases=["capabilities"],
@@ -7929,6 +8259,25 @@ def main(argv=None):
     p.add_argument("--yes", action="store_true", help="the user agreed to installing missing skills")
     p.add_argument("--allow-risky", action="store_true")
     p.set_defaults(f=cmd_project)
+    p = sp.add_parser("gaps", help="capabilities the bank repeatedly cannot cover")
+    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(f=cmd_gaps)
+    p = sp.add_parser("duplicates", aliases=["overlap"], help="near-duplicate skills; recommend, never delete")
+    p.add_argument("--threshold", type=float, default=0.7)
+    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(f=cmd_duplicates)
+    p = sp.add_parser("trust", help="persistent trust record: source, hash, review, hosts, outcomes")
+    p.add_argument("skills", nargs="*")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(f=cmd_trust)
+    p = sp.add_parser("outcome", help="record whether a skill helped: pass | fail")
+    p.add_argument("skill")
+    p.add_argument("result", choices=["pass", "fail"])
+    p.add_argument("--note", help="what happened, one line")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(f=cmd_outcome)
     p = sp.add_parser("pin", help="never prune these skills")
     p.add_argument("skills", nargs="+")
     p.set_defaults(f=lambda a: cmd_pin(a, 1))
@@ -8029,6 +8378,8 @@ def main(argv=None):
     p.add_argument("file")
     p.add_argument("-k", type=int, default=3)
     p.add_argument("--show", type=int, default=10)
+    p.add_argument("--orchestrate", action="store_true", help="benchmark profile selection, not only BM25")
+    p.add_argument("--json", action="store_true")
     p.set_defaults(f=cmd_bench)
     sp.add_parser("mcp", help="serve search/suggest/use over MCP (stdio)").set_defaults(f=cmd_mcp)
     for name, fn, hlp in (("deploy", cmd_deploy, "link skills into agent folders (all by default)"),

@@ -243,7 +243,7 @@ Goal: one task enters, a precise expert profile comes out, and the gate stays sm
 - MCP: `skills_orchestrate`, `skills_profile`, `skills_capability`.
 - Optional local rerank, off by default, loopback or tailnet only, JSON-only, hard fallback.
 
-Check: `python3 -m unittest discover -s tests` (78 tests, 78 pass). Measured overhead is in
+Check: `python3 -m unittest discover -s tests` (100 tests, 100 pass). Measured overhead is in
 `AUDIT.md`: 389 tokens of always-loaded listing, 840 for the gate body, 368 to 722 for a profile,
 180 to 300 ms after the capability index is built.
 
@@ -259,5 +259,5 @@ additive; `CAPS_VERSION` forces a rebuild when inference changes.
 - Phase 4: `import`, `backup` and `restore` are in. `self-update` remains optional and is not built.
 - Phase 5 (web view) stays deferred.
 
-Check: `python3 -m unittest discover -s tests` (92 tests, 92 pass). The HADAL harness test also
+Check: `python3 -m unittest discover -s tests` (100 tests, 100 pass). The HADAL harness test also
 passes: `node --test harness/hadal/skills-gate.test.ts`.

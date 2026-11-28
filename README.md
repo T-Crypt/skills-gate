@@ -117,6 +117,12 @@ HADAL (`HADAL_SRC` points at the checkout).
 - **Measured overhead.** On the 158-skill reference bank a profile is about 370 to 750 tokens, and
   the budget caps it at 1,400. Composition takes about 200 to 300 ms after the capability index is
   built; the optional local rerank is off by default and falls back on any error.
+- **Three loading levels.** L0 is names and load commands. L1 adds the selected description. L2 adds
+  the procedures and the full playbook is still only read with `use`. `--level` picks one; the
+  profile budget never drops a selected skill, only detail.
+- **Quality from outcomes.** `outcome <skill> pass|fail` records what happened. The quality score
+  uses risk, reviewer verdict, task outcomes and description strength; load counts add only a small
+  confidence term. A failing skill does not refresh its last-used time, so it can go cold.
 
 **Provisions from a task**
 - **One command to a working setup.** `task "<task>"` composes the profile, lists the bank skills and
@@ -131,6 +137,9 @@ HADAL (`HADAL_SRC` points at the checkout).
   would cross it.
 - **The log is portable.** `logs export` writes a zip with a CSV and a JSON summary; `backup`
   writes the bank, registry, tags, deployments and config; `restore` puts back any cold copy.
+- **Duplicates and gaps.** `duplicates` names near-duplicate pairs and recommends, never deletes.
+  `gaps` counts capabilities that real tasks needed and the bank could not cover; the next `task`
+  searches the market for the first one.
 
 **Finds the right skill**
 - **Prompt-time suggestions.** `suggest` ranks the bank for a task; `suggest --hook` reads Claude
@@ -205,6 +214,10 @@ HADAL (`HADAL_SRC` points at the checkout).
 - **Quarantine first.** A new or updated skill is vetted in `quarantine/`: install scan, egress
   against your approvals, then an optional local-model reviewer. Nothing reaches the bank while a
   block stands; `quarantine release <entry>` after you read the report.
+- **Fail closed when no review completes.** `trust.review_pending` defaults to `block`: an
+  unattended remote install with no reviewer verdict is held. Configure `trust.review_cmd`, or read
+  the skill and pass `--allow-risky` yourself. Local folders and interactive installs still show
+  the scan before you decide.
 - **A local reviewer, not a cloud one.** Point `trust.review_cmd` at any command that reads the
   skill folder and answers one JSON line. The bundled `skills-gate-review` asks your llama-swap
   `review` model to judge the skill as untrusted agent content: telemetry, exfiltration, prompt
@@ -333,7 +346,7 @@ more than seeing every skill at once. They can share a machine:
 | `init` | Create the home, config and database; link the gate into every harness folder found |
 | `gate [--dry-run]` / `ungate` | Move every skill behind the gate, keeping the always-on set / put it all back |
 | `suggest "<task>" [--all] [--json]` | The banked skills that fit, ranked; `--json` is an object with `suggestions`, `skipped_for_budget` and `budget`; `--hook` for prompt hooks |
-| `orchestrate "<task>" [--profile P] [--limit N] [--budget N] [--json] [--explain]` | A precise expert profile: domains, skills, gaps, verification; abstains when the task is unclear |
+| `orchestrate "<task>" [--profile P] [--limit N] [--budget N] [--level L0\|L1\|L2] [--json] [--explain]` | A precise expert profile: domains, skills, gaps, verification; L0, L1 or L2 sets how much detail enters the profile; abstains when the task is unclear |
 | `task "<task>" [--dry-run] [--yes] [--project P] [--global] [--live]` | One task end to end: profile, bank skills, relevant market gaps, then install and deploy after approval |
 | `provision <skills> [--agents A,B] [--project P] [--global] [--dry-run]` | Deploy a set of skills to agent folders and/or a project; writes the manifest |
 | `deploy` / `undeploy <skills> [--agents A,B] [--project P]` | Link or unlink skills and track each deployment's live or missing state |
@@ -342,12 +355,15 @@ more than seeing every skill at once. They can share a machine:
 | `logs [list \| export] [--days N] [--out PATH]` | Activity log; export writes a zip with CSV and a JSON summary |
 | `backup [--out PATH]` / `restore <skill> [--version V] [--list]` | Portable bank zip / put a skill back from a cold copy |
 | `import [--path DIR] [--force] [--dry-run]` | Import skills, tags and target records from a skills-manager home; read-only on its DB |
-| `profile list` / `profile show NAME` | The 18 profile templates, or one composed from the current bank |
+| `profile list` / `profile show NAME [--level L0\|L1\|L2]` | The 18 profile templates, or one composed from the current bank |
 | `capability list \| show SKILL \| set SKILL CAPS... \| clear SKILL \| rebuild` | Inspect or override the capabilities the orchestrator uses |
+| `outcome <skill> pass\|fail [--note TEXT]` | Record whether a selected skill helped; outcomes, not load counts, drive quality |
+| `trust [skills] [--json]` | Persistent trust record: publisher, source, commit, hash, review state, approved hosts, outcomes |
+| `duplicates [--threshold F]` / `gaps` | Near-duplicate skills, and capabilities the bank repeatedly cannot cover |
 | `hook [--write \| --remove]` | Print, install or remove the Claude Code prompt hook |
 | `use <skill>` | Print a skill's playbook into the session |
 | `seen <paths or names> --via <harness>` | Count loads a harness reports itself (the HADAL drop-in calls it) |
-| `on` / `off <skills> [--lane L] [--preset P] [--global] [--save]` | Link skills into a project or every harness |
+| `on` / `off <skills> [--lane L] [--preset P] [--global] [--save] [--commit]` | Link skills into a project or every harness; `--commit` stages project links instead of excluding them |
 | `search <words> [--market] [--live] [--offline]` | Search the bank, the validated catalog, or the marketplaces live |
 | `market [refresh \| new \| show \| validate \| stats]` | The marketplace catalog: gather, validate, browse |
 | `add <folder \| .zip \| .skill \| git-url \| owner/repo[/path][:skill][@ref]>` | Install: scan, ask, bank. `--yes`, `--allow-risky`, `--only`, `--link`, `--lane` |
@@ -367,7 +383,7 @@ more than seeing every skill at once. They can share a machine:
 | `pin` / `unpin` / `remove <skills>` | Exempt from pruning / move to cold storage |
 | `tidy [--fix] [--dry-run] [--no-updates]` | The nightly pass, updates included; `--fix` re-gates leaks |
 | `harvest [--reset]` | Count skill loads from session logs now; `--reset` recounts everything |
-| `stats [--days N]` / `bench <file>` | Usage, trust events and suggestion hit rate / ranker quality on your prompts |
+| `stats [--days N]` / `bench <file> [--orchestrate]` | Usage, trust events and suggestion hit rate / ranking and profile metrics on your prompts |
 | `status` / `doctor` / `show <skill>` | Inspect |
 | `distill [run \| list \| show \| accept \| reject] [NAME]` | Turn workflows you repeat across projects into skill drafts; accept one into the bank |
 | `mcp` / `timer` / `reindex` | MCP server / install the nightly timer / re-read every skill |
@@ -394,8 +410,11 @@ to leave it alone.
   "suggest": {"limit": 3, "min_score": 7.0, "ratio": 0.55},
   "orchestrate": {"max_skills": 5, "min_coverage": 0.60, "budget": 24000, "profile_tokens": 1400,
                   "rerank": "off", "endpoint": "http://127.0.0.1:8080/v1", "model": ""},
+  "context_budget": 2000,
+  "task_cold_days": 30,
+  "auto_pin": {"enabled": true, "uses": 5, "projects": 2, "days": 30},
   "trust": {"egress": "deny", "allow_hosts": [], "review_cmd": "", "review_timeout": 600,
-            "review_pending": "allow", "nightly_review": 20},
+            "review_pending": "block", "nightly_review": 20},
   "distill": {"days": 14, "every_days": 7, "min_sessions": 5, "min_projects": 2, "max_drafts": 3,
               "draft_cmd": "skills-gate-draft", "ignore": ["^kubectl get"]},
   "update": {"nightly": "auto", "max_reviews": 10},
@@ -462,7 +481,7 @@ your bank to the remote you set. Use a private repo for that remote.
 python3 -m unittest discover -s tests
 ```
 
-92 end-to-end tests run every command in a throwaway home with fake harness folders, local git
+100 end-to-end tests run every command in a throwaway home with fake harness folders, local git
 repos as upstreams, a bare repo as the sync remote, and a faked GitHub for the catalog. CI runs them on Python 3.9 and 3.13.
 
 ## License
