@@ -72,10 +72,14 @@ skills-gate: banked skills that match this request. If one fits, load it with
    dependencies and conflicts, and selects at most five. It abstains when the signal is weak.
 3. **The agent loads what fits.** `skills-gate use <name>` prints the playbook once and changes
    nothing on disk. `skills-gate on <name>` links it into the project for a run of work, and
-   `--save` writes it to the project's `.skills-gate.json`.
+   `--save` writes it to the project's `.skills-gate.json`. `task "<task>"` goes one step further:
+   it shows the expert profile and relevant market gaps, then installs, deploys and records the
+   plan after the user says yes. `provision` deploys a set without the market step.
 4. **The tidy keeps score.** Every load, from any harness, counts. Skills switched on but idle for
    14 days switch off, and skills nobody has loaded in 120 days move to cold storage, unless you
-   pinned them or something references them.
+   pinned them or something references them. A skill installed by `task` goes cold after
+   `task_cold_days` (30); heavy skills are considered first, and repeated use across projects pins
+   a skill automatically. `context` reports the listing and body cost against `context_budget`.
 5. **The night keeps them current.** The same tidy checks every skill with a known upstream. A change
    reaches the bank only after the install scan and your local reviewer have read it; the rest waits
    for you in quarantine.
@@ -113,6 +117,20 @@ HADAL (`HADAL_SRC` points at the checkout).
 - **Measured overhead.** On the 158-skill reference bank a profile is about 370 to 750 tokens, and
   the budget caps it at 1,400. Composition takes about 200 to 300 ms after the capability index is
   built; the optional local rerank is off by default and falls back on any error.
+
+**Provisions from a task**
+- **One command to a working setup.** `task "<task>"` composes the profile, lists the bank skills and
+  the market entries that fill a gap, and waits for a yes before it installs, deploys, writes
+  `.skills-gate.json` and records the action. `--dry-run` shows the same plan without changing
+  anything. Market matches are narrowed to the first gap, so a malware prompt does not offer a
+  generic "investigate" skill.
+- **Deployments are tracked.** `deploy`, `provision` and `task` record each link per agent and
+  project. `status` says live, missing or unmanaged; a real folder is never replaced.
+- **The budget is visible.** `context` reports the listing and body tokens for the current project,
+  `on` warns when the total crosses `context_budget`, and `suggest` stops before the next skill
+  would cross it.
+- **The log is portable.** `logs export` writes a zip with a CSV and a JSON summary; `backup`
+  writes the bank, registry, tags, deployments and config; `restore` puts back any cold copy.
 
 **Finds the right skill**
 - **Prompt-time suggestions.** `suggest` ranks the bank for a task; `suggest --hook` reads Claude
@@ -314,8 +332,16 @@ more than seeing every skill at once. They can share a machine:
 |---|---|
 | `init` | Create the home, config and database; link the gate into every harness folder found |
 | `gate [--dry-run]` / `ungate` | Move every skill behind the gate, keeping the always-on set / put it all back |
-| `suggest "<task>" [--all] [--json]` | The banked skills that fit, ranked; `--hook` for prompt hooks |
+| `suggest "<task>" [--all] [--json]` | The banked skills that fit, ranked; `--json` is an object with `suggestions`, `skipped_for_budget` and `budget`; `--hook` for prompt hooks |
 | `orchestrate "<task>" [--profile P] [--limit N] [--budget N] [--json] [--explain]` | A precise expert profile: domains, skills, gaps, verification; abstains when the task is unclear |
+| `task "<task>" [--dry-run] [--yes] [--project P] [--global] [--live]` | One task end to end: profile, bank skills, relevant market gaps, then install and deploy after approval |
+| `provision <skills> [--agents A,B] [--project P] [--global] [--dry-run]` | Deploy a set of skills to agent folders and/or a project; writes the manifest |
+| `deploy` / `undeploy <skills> [--agents A,B] [--project P]` | Link or unlink skills and track each deployment's live or missing state |
+| `context [--project P] [--global] [--budget N] [--json]` | Listing and full-body tokens the loaded skills cost, against `context_budget` |
+| `preview <skill>` | Read SKILL.md and README.md with the recorded source, without loading it |
+| `logs [list \| export] [--days N] [--out PATH]` | Activity log; export writes a zip with CSV and a JSON summary |
+| `backup [--out PATH]` / `restore <skill> [--version V] [--list]` | Portable bank zip / put a skill back from a cold copy |
+| `import [--path DIR] [--force] [--dry-run]` | Import skills, tags and target records from a skills-manager home; read-only on its DB |
 | `profile list` / `profile show NAME` | The 18 profile templates, or one composed from the current bank |
 | `capability list \| show SKILL \| set SKILL CAPS... \| clear SKILL \| rebuild` | Inspect or override the capabilities the orchestrator uses |
 | `hook [--write \| --remove]` | Print, install or remove the Claude Code prompt hook |
@@ -355,7 +381,10 @@ to leave it alone.
 {
   "always_on": ["find-docs"],
   "prune_days": 14,
+  "context_budget": 2000,
   "cold_days": 120,
+  "task_cold_days": 30,
+  "auto_pin": {"enabled": true, "uses": 5, "projects": 2, "days": 30},
   "harness_dirs": {"claude": "~/.claude/skills", "agents": "~/.agents/skills"},
   "project_dirs": [".agents/skills", ".claude/skills"],
   "usage_sources": {"claude": "~/.claude/projects", "codex": "~/.codex/sessions"},
@@ -433,7 +462,7 @@ your bank to the remote you set. Use a private repo for that remote.
 python3 -m unittest discover -s tests
 ```
 
-78 end-to-end tests run every command in a throwaway home with fake harness folders, local git
+92 end-to-end tests run every command in a throwaway home with fake harness folders, local git
 repos as upstreams, a bare repo as the sync remote, and a faked GitHub for the catalog. CI runs them on Python 3.9 and 3.13.
 
 ## License

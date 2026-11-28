@@ -192,11 +192,21 @@ Measured on the 158-skill reference bank:
   skill; the dashboard prompt selects `ui-ux-pro-max` plus a frontend performance skill; a typo
   selects one editing skill; "review this contract for legal risk" abstains.
 
+## Phases 1 to 4 pass (2026-11-28)
+
+- `context` reports listing and body tokens against `context_budget` (default 2000); `on` warns on
+  overflow and `suggest` stops before the next skill crosses it.
+- `task` turns one string into a profile, bank skills and gap-focused market matches, then installs
+  and deploys only after the user's yes. `provision`, `deploy` and `undeploy` track per-agent and
+  per-project deployments; `status` reports live, missing and unmanaged.
+- `preview`, `logs export`, `backup`, `restore`, `import` and project `--commit` opt-in are in.
+- Tidy now considers cold candidates by days unused divided by token cost, auto-pins repeated use
+  across projects, sends task-installed skills cold after 30 days, and keeps a project manifest's
+  skill live. `suggest --json` reports `skipped_for_budget`.
+- Check: 92 end-to-end tests pass; `node --test harness/hadal/skills-gate.test.ts` passes.
+
 Still open:
 
-- The live install and this checkout are two snapshots; deployment copies the new file and checks
-  `--version` and a profile against the real bank.
-- `context_budget`, `task` provisioning, `provision`, deployments, `preview` and `logs export` from
-  `PLAN.md` remain unimplemented. The orchestrator does not install from the market.
+- `self-update` (optional in `PLAN.md`) and the deferred Phase 5 web view are not built.
 - The capability inference is still lexical. Lane priors, curated name hints and declared metadata
   reduce the errors, but a model rerank is the next step for ambiguous cases. It stays optional.

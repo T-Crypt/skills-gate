@@ -1479,3 +1479,194 @@ class OrchestrationTest(Base):
         r = self.sg("orchestrate", "Investigate this suspicious Windows executable and determine whether it is "
                                     "malicious", "--json")
         self.assertTrue(json.loads(r.stdout)["selected"])
+
+
+class ProvisioningTest(Base):
+    """Context budgets, deployments, provisioning, preview, task and the activity log."""
+
+    def setUp(self):
+        super().setUp()
+        self.sg("gate")
+
+    def test_context_and_suggest_budget(self):
+        self.sg("on", "code-review", cwd=self.project)
+        d = json.loads(self.sg("context", "--project", str(self.project), "--json").stdout)
+        self.assertEqual(d["scope"], str(self.project))
+        self.assertIn("code-review", [x["name"] for x in d["skills"]])
+        self.assertGreater(d["listing_tokens"], 0)
+        self.set_config(context_budget=1)
+        s = json.loads(self.sg("suggest", "review the code, cut the video, keep the lab ops", "--all", "--limit", "5",
+                               "--json").stdout)
+        self.assertGreaterEqual(s["skipped_for_budget"], 1)
+
+    def test_deploy_status_missing_and_undeploy(self):
+        out = json.loads(self.sg("deploy", "code-review", "--agents", "agents", "--json").stdout)
+        self.assertEqual(out[0]["state"], "live")
+        self.assertIn("deploy: code-review", self.sg("status").stdout)
+        (self.agents / "code-review").unlink()
+        self.assertIn("missing", self.sg("status").stdout)
+        self.sg("undeploy", "code-review", "--agents", "agents")
+        db = self.db()
+        self.assertEqual(db.execute("select count(*) from deployments where skill='code-review'").fetchone()[0], 0)
+        db.close()
+
+    def test_provision_project_writes_manifest_and_dry_run_changes_nothing(self):
+        out = json.loads(self.sg("provision", "code-review", "--project", str(self.project), "--json").stdout)
+        self.assertTrue(all(x["state"] == "live" for x in out["targets"]))
+        self.assertTrue((self.project / ".agents" / "skills" / "code-review").is_symlink())
+        self.assertIn("code-review", json.loads((self.project / ".skills-gate.json").read_text())["skills"])
+        before = (self.project / ".skills-gate.json").read_text()
+        dry = json.loads(self.sg("provision", "code-review", "--project", str(self.project), "--json",
+                                 "--dry-run").stdout)
+        self.assertTrue(dry["dry_run"])
+        self.assertEqual(before, (self.project / ".skills-gate.json").read_text())
+
+    def test_on_commit_stages_the_link_and_manifest(self):
+        self.sg("on", "code-review", "--commit", cwd=self.project)
+        m = json.loads((self.project / ".skills-gate.json").read_text())
+        self.assertIn("code-review", m["committed"])
+        tracked = subprocess.run(["git", "-C", str(self.project), "ls-files"], capture_output=True, text=True,
+                                 env=self.env).stdout
+        self.assertIn("code-review", tracked)
+        self.assertNotIn("/.agents/skills/code-review", (self.project / ".git" / "info" / "exclude").read_text())
+
+    def test_preview_and_logs_export(self):
+        p = json.loads(self.sg("preview", "code-review", "--json").stdout)
+        self.assertIn("Do the thing.", p["skill_md"])
+        self.sg("deploy", "code-review", "--agents", "agents")
+        out = self.tmp / "actions.zip"
+        r = json.loads(self.sg("logs", "export", "--days", "1", "--out", str(out), "--json").stdout)
+        self.assertGreater(r["actions"], 0)
+        import zipfile
+        with zipfile.ZipFile(out) as z:
+            self.assertIn("activity.csv", z.namelist())
+            self.assertIn("summary.json", z.namelist())
+
+    def test_task_installs_nothing_without_a_market_and_deploys_the_bank(self):
+        d = json.loads(self.sg("task", "review the diff for bugs before merging", "--yes", "--install", "0",
+                               "--project", str(self.project), "--json").stdout)
+        names = [x["skill"] for x in d["deployed"]]
+        self.assertIn("code-review", names)
+        self.assertIn("code-review", json.loads((self.project / ".skills-gate.json").read_text())["skills"])
+        self.assertIn("task", self.sg("logs", "list", "--days", "1").stdout)
+        db = self.db()
+        self.assertEqual(db.execute("select installed_by_task from skills where name='code-review'").fetchone()[0], 0)
+        db.close()
+
+    def test_task_dry_run_reports_an_unknown_domain(self):
+        d = json.loads(self.sg("task", "write a sonnet about the sea", "--dry-run", "--json").stdout)
+        self.assertTrue(d["dry_run"])
+        self.assertEqual(d["bank"], [])
+
+
+class TidyIntelligenceTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.sg("gate")
+
+    def _age(self, name, days=200, tokens=1000, task=False):
+        db = self.db()
+        ts = int(time.time()) - days * 86400
+        db.execute("update skills set added_at=?, last_used=?, token_estimate=?, installed_by_task=? where name=?",
+                   (ts, ts, tokens, int(task), name))
+        db.commit()
+        db.close()
+
+    def test_auto_pin_by_usage_and_projects(self):
+        db = self.db()
+        for i in range(5):
+            db.execute("insert into events values (?,?,?,?)", (int(time.time()) - i, "code-review", "use", "gate"))
+        db.execute("insert or replace into toggles values (?,?,?,?)", ("code-review", str(self.project), "", 0))
+        db.execute("insert or replace into toggles values (?,?,?,?)", ("code-review", str(self.tmp / "p2"), "", 0))
+        db.commit()
+        db.close()
+        self.sg("tidy", "--no-updates")
+        db = self.db()
+        self.assertEqual(db.execute("select pinned from skills where name='code-review'").fetchone()[0], 1)
+        db.close()
+
+    def test_task_installed_goes_cold_before_cold_days(self):
+        self._age("video-cut", days=31, task=True)
+        self.sg("tidy", "--no-updates")
+        self.assertFalse((self.sgh / "bank" / "video-cut").exists())
+        self.assertTrue((self.sgh / "cold" / "video-cut").is_dir())
+
+    def test_heavy_skill_is_considered_first(self):
+        self._age("video-cut", days=200, tokens=10)
+        self._age("code-review", days=200, tokens=5000)
+        out = self.sg("tidy", "--dry-run", "--no-updates").stdout
+        self.assertLess(out.index("code-review"), out.index("video-cut"))
+
+    def test_project_manifest_keeps_a_global_cold_skill(self):
+        self.sg("on", "code-review", "--save", cwd=self.project)
+        self._age("code-review", days=200)
+        self.sg("tidy", "--no-updates")
+        self.assertTrue((self.sgh / "bank" / "code-review").exists())
+
+
+class RecoveryTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.sg("gate")
+
+    def test_backup_and_restore_a_cold_copy(self):
+        import shutil
+        out = self.tmp / "bank.zip"
+        d = json.loads(self.sg("backup", "--out", str(out), "--json").stdout)
+        self.assertGreater(d["skills"], 0)
+        import zipfile
+        with zipfile.ZipFile(out) as z:
+            self.assertIn("bank/video-cut/SKILL.md", z.namelist())
+        cold = self.sgh / "cold"
+        cold.mkdir(exist_ok=True)
+        shutil.copytree(self.sgh / "bank" / "video-cut", cold / "video-cut.pre-update-20260101-000000")
+        (self.sgh / "bank" / "video-cut" / "SKILL.md").write_text("changed")
+        r = json.loads(self.sg("restore", "video-cut", "--yes", "--json").stdout)
+        self.assertTrue(r["restored"])
+        self.assertIn("Do the thing.", (self.sgh / "bank" / "video-cut" / "SKILL.md").read_text())
+
+    def test_import_skills_manager_is_read_only_and_idempotent(self):
+        sm = self.tmp / "sm"
+        sm.mkdir()
+        src = self.tmp / "imported"
+        skill(src, "imported-skill", "A skill from skills-manager")
+        db = sqlite3.connect(sm / "skills-manager.db")
+        db.executescript("""
+            create table skills (id text primary key, name text, central_path text, source_ref text);
+            create table skill_tags (skill_id text, tag text);
+            create table skill_targets (skill_id text, tool text, target_path text, mode text, status text);
+        """)
+        db.execute("insert into skills values (?,?,?,?)", ("id1", "imported-skill", str(src / "imported-skill"), ""))
+        db.execute("insert into skill_tags values (?,?)", ("id1", "imported"))
+        db.commit()
+        before = (sm / "skills-manager.db").read_bytes()
+        db.close()
+        d = json.loads(self.sg("import", "--path", str(sm), "--json").stdout)
+        self.assertIn("imported-skill", d["added"])
+        self.assertEqual(before, (sm / "skills-manager.db").read_bytes())
+        self.assertTrue((self.sgh / "bank" / "imported-skill" / "SKILL.md").is_file())
+        db = self.db()
+        self.assertEqual(db.execute("select count(*) from skill_tags where skill='imported-skill'").fetchone()[0], 1)
+        db.close()
+        again = json.loads(self.sg("import", "--path", str(sm), "--json").stdout)
+        self.assertIn("imported-skill", again["kept"])
+
+    def test_mcp_exposes_task_context_and_preview(self):
+        msgs = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
+                "name": "skills_task", "arguments": {"task": "review the diff for bugs", "project": str(self.project)}}},
+            {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {
+                "name": "skills_context", "arguments": {"project": str(self.project)}}},
+            {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {
+                "name": "skills_preview", "arguments": {"name": "code-review"}}}]
+        out = self.sg("mcp", inp="".join(json.dumps(m) + "\n" for m in msgs)).stdout
+        res = {r["id"]: r for r in map(json.loads, out.splitlines())}
+        tools = [t["name"] for t in res[2]["result"]["tools"]]
+        self.assertIn("skills_task", tools)
+        self.assertIn("skills_context", tools)
+        self.assertIn("skills_preview", tools)
+        self.assertIn("bank", res[3]["result"]["content"][0]["text"])
+        self.assertIn("budget", res[4]["result"]["content"][0]["text"])
+        self.assertIn("Do the thing.", res[5]["result"]["content"][0]["text"])
