@@ -226,3 +226,29 @@ Deferred. Only if needed. A read-only view over the same CLI/MCP. Not required f
 Phase 1: 8 slices. Phase 2: 5. Phase 3: 5. Phase 4: 3. Phase 5: deferred.
 
 Total: 21 slices. Each slice is one PR-sized change with one check.
+
+---
+
+## Phase 6: expert orchestration (implemented 2026-11-28)
+
+Goal: one task enters, a precise expert profile comes out, and the gate stays small.
+
+- Capability taxonomy: domains, capabilities, scenarios, intents, deliverables, profile templates.
+- `orchestrate "<task>"`: intent and domain analysis, BM25 plus capability retrieval, quality and
+  coverage scoring, dependency and conflict resolution, near-duplicate suppression, gaps and a
+  staged load plan. It abstains when the signal is weak.
+- `profile list` / `profile show NAME`: 18 templates composed from the current bank.
+- `capability list|show|set|clear|rebuild`: inspect or override the metadata.
+- Hook: one compact profile line for confident multi-skill prompts; the bullet list stays otherwise.
+- MCP: `skills_orchestrate`, `skills_profile`, `skills_capability`.
+- Optional local rerank, off by default, loopback or tailnet only, JSON-only, hard fallback.
+
+Check: `python3 -m unittest discover -s tests` (72 tests, 72 pass). Measured overhead is in
+`AUDIT.md`: 389 tokens of always-loaded listing, 840 for the gate body, 610 to 721 for a profile,
+180 to 300 ms after the capability index is built.
+
+Risk: the capability layer adds schema tables and inference cost on the first call. Both are
+additive; `CAPS_VERSION` forces a rebuild when inference changes.
+
+Remaining from Phases 1 and 2: `task` provisioning from the market, `provision`, `context`,
+deployments, `preview`, `logs export`, and the Phase 3 pruning rules.
