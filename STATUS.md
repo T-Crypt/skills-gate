@@ -71,8 +71,8 @@ check is a test: a fixture declaring `egress: false` that calls an external host
 comments; `--dry-run`, `--force` and the refuse-with-path pattern apply. `attest` runs one probe under bwrap plus strace (skill read-only, a fake HOME seeded with credential
 canaries, no network namespace) and writes file and process events with direct attribution to a JSONL
 run file; a canary read is named, a clean probe reads `inconclusive`. A live run needs `strace` on the
-host (`sudo pacman -S strace`); sandbox tests skip until it is installed and run in CI where the tools
-exist. Method: `docs/research/CAPABILITY-ATTESTATION.md`. Slices C-E (network capture, the rules table
+host (`sudo pacman -S strace`); sandbox tests skip until it is
+installed; they ran here with it, and GitHub runners skip them (no bubblewrap, CI stays green). Method: `docs/research/CAPABILITY-ATTESTATION.md`. Slices C-E (network capture, the rules table
 and SEF record, install-path integration) are not built.
 
 ## Future work, not pending
