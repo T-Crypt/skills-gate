@@ -1,0 +1,25 @@
+{
+ "phase1": {
+  "scenario": 0.333,
+  "caps": 0.278,
+  "profiles": 0.25,
+  "verify": 0.167,
+  "skills": 0.0,
+  "avg_profile_tokens": 0.0,
+  "avg_latency_ms": 198.4,
+  "cases": 12
+ },
+ "phase2": {
+  "scenario": 1.0,
+  "caps": 1.0,
+  "profiles": 1.0,
+  "verify": 1.0,
+  "skills": 1.0,
+  "avg_profile_tokens": 618.8,
+  "avg_latency_ms": 262.5,
+  "cases": 12
+ },
+ "cases": 13,
+ "fixture_skills": 12,
+ "phase1_commit": "39942ce"
+}

@@ -357,8 +357,12 @@ more than seeing every skill at once. They can share a machine:
 | `logs [list \| export] [--days N] [--out PATH]` | Activity log; export writes a zip with CSV and a JSON summary |
 | `backup [--out PATH]` / `restore <skill> [--version V] [--list]` | Portable bank zip / put a skill back from a cold copy |
 | `import [--path DIR] [--force] [--dry-run]` | Import skills, tags and target records from a skills-manager home; read-only on its DB |
-| `profile list` / `profile show NAME [--level L0\|L1\|L2]` | The 18 profile templates, or one composed from the current bank |
+| `profile list` / `profile show NAME [--level L0\|L1\|L2]` | The 33 profile templates, or one composed from the current bank |
 | `capability list \| show SKILL \| set SKILL CAPS... \| clear SKILL \| rebuild` | Inspect or override the capabilities the orchestrator uses |
+| `tools list \| show NAME \| check [NAMES] \| plan TASK \| register NAME` | The tool registry: 106 tools with capabilities, platform, risk, install hint and PATH check; `plan` recommends tools for a task and never installs |
+| `know add \| search \| show \| list \| verify \| stale \| retire \| promote` | Technical knowledge with provenance and confidence; `promote` writes a draft skill for review, never a bank entry |
+| `computer-use plan \| verify` | Select the most reliable interface for a GUI task, then verify before/after screenshots, a state dump and the expected result before claiming success |
+| `curated list \| show \| adopt \| install` | Curated security, electronics and embedded sources; `adopt` records a knowledge note, `install` uses the normal vetting after `--yes` |
 | `outcome <skill> pass\|fail [--note TEXT]` | Record whether a selected skill helped; outcomes, not load counts, drive quality |
 | `trust [skills] [--json]` | Persistent trust record: publisher, source, commit, hash, review state, approved hosts, outcomes |
 | `duplicates [--threshold F]` / `gaps` | Near-duplicate skills, and capabilities the bank repeatedly cannot cover |
@@ -385,10 +389,43 @@ more than seeing every skill at once. They can share a machine:
 | `pin` / `unpin` / `remove <skills>` | Exempt from pruning / move to cold storage |
 | `tidy [--fix] [--dry-run] [--no-updates]` | The nightly pass, updates included; `--fix` re-gates leaks |
 | `harvest [--reset]` | Count skill loads from session logs now; `--reset` recounts everything |
-| `stats [--days N]` / `bench <file> [--orchestrate]` | Usage, trust events and suggestion hit rate / ranking and profile metrics on your prompts |
+| `stats [--days N]` / `bench <file> [--orchestrate] [--technical]` | Usage, trust events and suggestion hit rate / ranking and profile metrics, or the built-in Phase II technical benchmark |
 | `status` / `doctor` / `show <skill>` | Inspect |
 | `distill [run \| list \| show \| accept \| reject] [NAME]` | Turn workflows you repeat across projects into skill drafts; accept one into the bank |
 | `mcp` / `timer` / `reindex` | MCP server / install the nightly timer / re-read every skill |
+
+## Phase II: technical expertise, tools and knowledge
+
+The orchestrator now covers 313 capabilities in 22 domains, including cybersecurity, low-level systems,
+electronics, embedded systems, hardware reverse engineering, systems engineering and computer use. The
+taxonomy and the tool registry load only when a command needs them; the gate skill is unchanged.
+
+A profile now carries an execution sequence, the required and optional skills, the proof its discipline
+needs, and the tools that can do the work:
+
+```bash
+skills-gate orchestrate "reverse engineer this embedded network device firmware"
+skills-gate tools plan "review this PCB layout"
+skills-gate know add "i2c pull-up" "4.7k on SDA and SCL at 3.3V" --source <url>
+skills-gate computer-use plan "fill the export form in the desktop app"
+skills-gate curated adopt esp-idf
+```
+
+Measured on a 12-skill fixture bank and 13 technical cases:
+
+| metric | Phase I (39942ce) | Phase II |
+|---|---|---|
+| scenario classification | 0.333 | 1.000 |
+| capability recall | 0.278 | 1.000 |
+| profile selection | 0.250 | 1.000 |
+| verification coverage | 0.167 | 1.000 |
+| expected skill in top 3 | 0.000 | 1.000 |
+| average profile | 0 tokens (no profile) | 619 tokens |
+| average latency | 198 ms | 263 ms |
+
+The fixture bank is shaped for Phase II, so the table shows the coverage gap between the two taxonomies,
+not a general accuracy claim. `bench --technical` measures the current bank; `bench/phase2_compare.py`
+reproduces the comparison against the Phase I commit.
 
 ## Config
 
@@ -483,7 +520,7 @@ your bank to the remote you set. Use a private repo for that remote.
 python3 -m unittest discover -s tests
 ```
 
-100 end-to-end tests run every command in a throwaway home with fake harness folders, local git
+115 end-to-end tests run every command in a throwaway home with fake harness folders, local git
 repos as upstreams, a bare repo as the sync remote, and a faked GitHub for the catalog. CI runs them on Python 3.9 and 3.13.
 
 ## License
