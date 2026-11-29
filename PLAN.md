@@ -276,7 +276,9 @@ and limitations.
   fresh scratch, no network namespace. Events land in a JSONL file with direct attribution (strace
   traces only the probe tree). The check: a fixture reading the fake `~/.ssh` produces a direct file
   event naming that path; a clean probe produces no canary event and reads `inconclusive`.
-- Slice C: deny-by-default network with a recording resolver; DNS and connect events attributed.
+- Slice C (done): deny-by-default network with capture. No resolver process (an unprivileged
+  namespace cannot bind port 53): DNS names come from strace-logged `sendto()` to port 53 and connects
+  from `connect()`, both attributed; queries fail in about a second via `timeout:1 attempts:1`.
 - Slice D: the rules table over static plus runtime events, verdicts, the SEF record beside the skill.
 - Slice E: install and update call `verify` (and `attest` where configured); `non_conformant`
   quarantines; release with `--allow`.
