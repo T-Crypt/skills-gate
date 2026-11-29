@@ -228,3 +228,55 @@ Still open:
   cannot cover. Neither deletes anything.
 - `bench --orchestrate` reports recall, precision, MRR, false activation and missed capability.
 - 100 tests pass; the HADAL harness test passes.
+
+## Phase II completion pass (2026-11-29)
+
+Version 0.9.0. The audit is now closed against the Phase II pending list:
+
+- Taxonomy: 313 capabilities, 22 domains, 43 scenarios, 33 profiles and 22 verification profiles. New
+domains are electronics, embedded, hardware reverse engineering, computer-use, systems and low-level.
+Scenarios cover firmware reproduction and extraction, PCB and circuit review, board bring-up, component
+identification, I2C debug, mobile research, FPGA, kernel work, SOC investigation and computer-use work.
+- Composition: scenario-nominated experts lead the profile, complex tasks can carry three experts, and
+the result shows an execution sequence, required and optional skills, and the proof each discipline needs.
+- Tool registry: 106 tools with capabilities, purpose, platform, risk, network reach and a PATH-only
+health check. `tools list|show|check|plan|register|unregister` never executes or installs a tool. A tool
+that adds no new needed capability after a better one is skipped, so the list stays short.
+- Knowledge: `know add|search|show|list|verify|stale|retire|promote` stores provenance, version, hardware
+revision, confidence and evidence. A secret scan refuses common key and password shapes. Promotion writes
+a draft skill under `drafts/`; it never enters the bank without a separate reviewed `add`.
+- Computer use: `computer-use plan` selects an interface from an explicit ladder and returns the evidence
+contract. `computer-use verify` requires before and after files, a state dump and the expected result,
+and fails on an unchanged screen unless the caller says that is expected. MCP exposes the same plan.
+- Curated sources: 16 verified upstream references for security, electronics and embedded work, with
+licence and checked date. `curated adopt` records a knowledge note; only `trailofbits/skills` is an
+installable collection, and only after `--yes` and the normal install vetting. Reference-only sources
+refuse install.
+- Benchmark: `bench --technical` measures scenario, capability, profile, skill and tool selection, plus
+verification coverage, profile tokens, latency and false activation. `bench/phase2_compare.py` runs the
+same 13 cases against the Phase I binary at 39942ce.
+
+Measured comparison on a 12-skill fixture bank:
+
+| metric | Phase I | Phase II |
+|---|---|---|
+| scenario classification | 0.333 | 1.000 |
+| capability recall | 0.278 | 1.000 |
+| profile selection | 0.250 | 1.000 |
+| verification coverage | 0.167 | 1.000 |
+| expected skill in top 3 | 0.000 | 1.000 |
+| average profile | 0 tokens | 619 tokens |
+| average latency | 198 ms | 263 ms |
+
+The fixture bank is shaped for Phase II. Read the table as a coverage gap between the taxonomies, not as
+a general accuracy estimate. On an empty bank, `bench --technical` still scores scenario, capability,
+profile, verification, tool and abstain behaviour; skill recall is reported only for skills present in
+the bank.
+
+Security boundaries kept: taxonomy and tool text stay out of the always-loaded gate; `tools check` uses
+`shutil.which` and file existence only; curated references are not copied; a promoted knowledge note is a
+draft; computer-use claims require observed evidence. The inference remains lexical, so ambiguous tasks
+can still choose the wrong discipline. The optional local rerank remains off by default.
+
+Checks: 115 tests pass (`python3 -m unittest discover -s tests`, 186 s). The comparison script completed
+with no network and no model call.

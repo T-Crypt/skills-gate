@@ -26,11 +26,11 @@ are the source of truth, in that order.
 
 ```bash
 python3 -m py_compile bin/skills-gate
-python3 -m unittest discover -s tests        # 106 tests, about 2 minutes
+python3 -m unittest discover -s tests        # 115 tests, about 3 minutes
 python3 bin/skills-gate --version
 ```
 
-Run the full suite before a commit that changes `bin/skills-gate`. A two-minute suite is the price
+Run the full suite before a commit that changes `bin/skills-gate`. A three-minute suite is the price
 of one file holding the whole product.
 
 ## Suggested work, from STATUS.md
