@@ -6,11 +6,14 @@ obfuscation. The skill is read, never run. Last stdout line is JSON {"verdict": 
 Configure with trust.review_cmd in ~/.skills-gate/config.json:
   "review_cmd": "skills-gate-review"
 Environment: SKILLS_GATE_LLM_URL (default http://127.0.0.1:9090/v1), SKILLS_GATE_LLM_MODEL (default review),
-SKILLS_GATE_REVIEW_TIMEOUT (default 180 s). When the model is unreachable the verdict is skipped, never a guess.
+SKILLS_GATE_REVIEW_TIMEOUT (default 180 s), SKILLS_GATE_LLM_TOKEN (bearer token) or SKILLS_GATE_LLM_TOKEN_FILE
+(a file holding the token, raw or as NAME=<value>). When the model is unreachable the verdict is skipped,
+never a guess.
 For an update skills-gate sets SKILLS_GATE_DIFF to the change against the installed copy; the model then judges
 what the change adds, with the new version for context. skills-gate applies an update unattended only on pass."""
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -76,7 +79,20 @@ def digest_of(path: Path) -> str:
     return "\n\n".join(out)
 
 
-def ask(url: str, model: str, prompt: str, timeout: int) -> str:
+def token_of() -> str:
+    """Bearer token for the chat endpoint, from SKILLS_GATE_LLM_TOKEN or SKILLS_GATE_LLM_TOKEN_FILE. A file
+    may hold the raw token or one NAME=<value> line (the berth env file); quotes are stripped."""
+    tok = os.environ.get("SKILLS_GATE_LLM_TOKEN", "").strip()
+    if not tok:
+        f = os.environ.get("SKILLS_GATE_LLM_TOKEN_FILE", "")
+        if f and Path(f).expanduser().is_file():
+            raw = Path(f).expanduser().read_text(encoding="utf-8").strip()
+            tok = re.sub(r"^[A-Za-z_][A-Za-z0-9_]*=", "", raw, count=1) if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", raw) else raw
+            tok = tok.strip('"\'')
+    return tok
+
+
+def ask(url: str, model: str, prompt: str, timeout: int, token: str = "") -> str:
     """Returns the model's text, falling back to the reasoning field. max_tokens must leave room after
     reasoning or these models return nothing at all (measured with the NInfer review role: 300 and 2048
     budget both ran out mid-reasoning with an empty answer; the card holder at 75 t/s needed more)."""
@@ -85,7 +101,8 @@ def ask(url: str, model: str, prompt: str, timeout: int) -> str:
         data=json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}],
                          "temperature": 0,
                          "max_tokens": int(os.environ.get("SKILLS_GATE_LLM_MAX_TOKENS", "8192"))}).encode(),
-        headers={"Content-Type": "application/json", "Accept": "application/json"})
+        headers={"Content-Type": "application/json", "Accept": "application/json",
+                 **({"Authorization": f"Bearer {token}"} if token else {})})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         msg = json.load(r)["choices"][0]["message"]
         return (msg.get("content") or msg.get("reasoning_content") or msg.get("reasoning") or "").strip()
@@ -108,7 +125,7 @@ def main(folder: str, name: str) -> int:
         digest = UPDATE.replace("{diff}", diff or "(no textual change)") + digest[:BUDGET - DIFF_BUDGET]
     prompt = PROMPT.replace("{name}", name).replace("{digest}", digest)
     try:
-        answer = ask(url, model, prompt, timeout)
+        answer = ask(url, model, prompt, timeout, token_of())
     except (urllib.error.URLError, OSError, TimeoutError) as e:
         reason = getattr(e, "reason", None) or e
         print(json.dumps({"verdict": "skipped", "notes": f"reviewer model unreachable at {url}: {str(reason)[:120]}"}))
