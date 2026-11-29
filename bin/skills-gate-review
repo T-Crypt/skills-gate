@@ -85,10 +85,12 @@ def token_of() -> str:
     tok = os.environ.get("SKILLS_GATE_LLM_TOKEN", "").strip()
     if not tok:
         f = os.environ.get("SKILLS_GATE_LLM_TOKEN_FILE", "")
-        if f and Path(f).expanduser().is_file():
-            raw = Path(f).expanduser().read_text(encoding="utf-8").strip()
-            tok = re.sub(r"^[A-Za-z_][A-Za-z0-9_]*=", "", raw, count=1) if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", raw) else raw
-            tok = tok.strip('"\'')
+        p = Path(f).expanduser() if f else None
+        if p and p.is_file():
+            raw = p.read_text(encoding="utf-8").strip()
+            if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", raw):
+                raw = re.sub(r"^[A-Za-z_][A-Za-z0-9_]*=", "", raw, count=1)
+            tok = raw.strip('"\'')
     return tok
 
 
