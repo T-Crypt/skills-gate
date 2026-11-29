@@ -1297,7 +1297,7 @@ SCENARIOS = {
         "match": r"\b(security review|secure code|threat model|injection|xss|csrf|authz|authorization bug)\b",
         "caps": ["security-review", "threat-modeling", "code-review", "injection", "xss", "authentication",
                  "access-control", "deserialization", "testing", "technical-reporting"],
-        "profiles": ["senior-security-researcher", "principal-software-engineer"],
+        "profiles": ["appsec-engineer", "principal-software-engineer"],
         "verify": ["trace each finding to a reachable path", "test the exploit or the guard", "state residual risk"],
         "safety": ["do not test against production data"]},
     "appsec-review": {"label": "Application security review", "deliverable": "report",
@@ -1307,7 +1307,7 @@ SCENARIOS = {
                  "api-security", "authentication", "access-control", "injection", "xss", "ssrf", "csrf",
                  "deserialization", "secure-code-review", "dependency-security", "supply-chain-security",
                  "testing", "technical-reporting"],
-        "profiles": ["senior-security-researcher", "principal-software-engineer"],
+        "profiles": ["appsec-engineer", "senior-security-researcher"],
         "verify": ["map each finding to an OWASP or CWE class", "prove the path is reachable",
                    "test the guard or exploit", "state residual risk"],
         "safety": ["no testing against production data", "report privately"]},
@@ -2319,7 +2319,7 @@ TOOLS = {
     "tesseract": ("Tesseract", "computer-use", "visual-inspection ui-element-id",
                   "Read text from a screenshot.", "tesseract", "low", False,
                   "compare the OCR text with the visible screen"),
-    "xdotool": ("xdotool", "computer-use", "window-management gui-automation",
+    "xdotool": ("xdotool", "computer-use", "gui-automation window-management",
                 "Find and control X11 windows.", "xdotool", "medium", False,
                 "read the window title and geometry before and after", ("linux",)),
     "wmctrl": ("wmctrl", "computer-use", "window-management",
@@ -2375,6 +2375,9 @@ TOOLS = {
     "nvidia-smi": ("nvidia-smi", "ml", "gpu-operations capacity-planning",
                    "Read GPU memory and utilization.", "nvidia-smi", "low", False,
                    "record the memory used and the process list"),
+    "perf": ("perf", "performance", "profiling performance-engineering benchmarking",
+             "Sample CPU and memory events to find the limiter.", "perf", "low", False,
+             "show the workload, sample count and the hot frames"),
 
     # language and general toolchains
     "gcc": ("GCC", "low-level", "c-programming compiler-toolchain",
@@ -2422,6 +2425,8 @@ TOOLS = {
 }
 
 TOOL_INSTALL = {
+    "perf": {"linux": "sudo pacman -S perf"},
+    "nvidia-smi": {"linux": "sudo pacman -S nvidia-utils"},
     "ghidra": {"linux": "sudo pacman -S ghidra", "darwin": "brew install --cask ghidra",
                "win32": "winget install NSA.Ghidra"},
     "rizin": {"linux": "sudo pacman -S rizin", "darwin": "brew install rizin"},
@@ -2506,6 +2511,95 @@ TOOL_INSTALL = {
     "magick": {"linux": "sudo pacman -S imagemagick", "darwin": "brew install imagemagick"},
     "pandoc": {"linux": "sudo pacman -S pandoc", "darwin": "brew install pandoc"},
     "jq": {"linux": "sudo pacman -S jq", "darwin": "brew install jq"},
+}
+
+# Curated upstream sources. They are references unless `kind` is "skills" and the licence allows use. A curated
+# entry is never imported automatically: `curated adopt` records it as a knowledge note, `curated install` uses
+# the normal add path and vetting after the user's yes.
+CURATED = {
+    "trailofbits-skills": {"label": "Trail of Bits security skills", "domain": "security", "kind": "skills",
+        "source": "trailofbits/skills", "url": "https://github.com/trailofbits/skills",
+        "license": "CC-BY-SA-4.0", "installable": True, "verified": "2026-11-29",
+        "why": "Audit, vulnerability detection and security research workflows from an established security firm.",
+        "caps": ["security-review", "vulnerability-research", "evidence-handling"]},
+    "anthropic-skills": {"label": "Anthropic Agent Skills", "domain": "general", "kind": "reference",
+        "source": "anthropics/skills", "url": "https://github.com/anthropics/skills",
+        "license": "No licence file in the repository; check before copying", "installable": False,
+        "verified": "2026-11-29",
+        "why": "Official examples of the Agent Skills format. Use as a format reference, not as a source to copy.",
+        "caps": ["documentation"]},
+    "owasp-asvs": {"label": "OWASP ASVS", "domain": "security", "kind": "reference",
+        "source": "OWASP/ASVS", "url": "https://github.com/OWASP/ASVS", "license": "CC-BY-SA-4.0",
+        "installable": False, "verified": "2026-11-29",
+        "why": "Application security verification requirements for review and test planning.",
+        "caps": ["application-security", "secure-code-review"]},
+    "sigma-rules": {"label": "SigmaHQ rules", "domain": "security", "kind": "reference",
+        "source": "SigmaHQ/sigma", "url": "https://github.com/SigmaHQ/sigma",
+        "license": "Detection rule licence; check the repository", "installable": False,
+        "verified": "2026-11-29",
+        "why": "Community detection rules and conversion tests for Sigma work.",
+        "caps": ["detection-engineering", "yara-sigma", "log-analysis"]},
+    "yara-rules": {"label": "YARA rules collection", "domain": "security", "kind": "reference",
+        "source": "Yara-Rules/rules", "url": "https://github.com/Yara-Rules/rules", "license": "GPL-2.0",
+        "installable": False, "verified": "2026-11-29",
+        "why": "Rule examples to compare against when writing and tuning a YARA rule.",
+        "caps": ["yara-rules", "malware-classification"]},
+    "attack-stix": {"label": "MITRE ATT&CK STIX data", "domain": "security", "kind": "reference",
+        "source": "mitre-attack/attack-stix-data", "url": "https://github.com/mitre-attack/attack-stix-data",
+        "license": "MITRE ATT&CK terms of use; check the repository", "installable": False,
+        "verified": "2026-11-29",
+        "why": "Machine-readable ATT&CK techniques for mapping observed behavior.",
+        "caps": ["threat-intelligence", "detection-engineering"]},
+    "kicad-source": {"label": "KiCad source", "domain": "electronics", "kind": "reference",
+        "source": "KiCad/kicad-source-mirror", "url": "https://github.com/KiCad/kicad-source-mirror",
+        "license": "GPL-3.0", "installable": False, "verified": "2026-11-29",
+        "why": "Reference for file formats, DRC behaviour and fabrication output. Documentation lives at GitLab.",
+        "caps": ["pcb-design", "pcb-layout", "drc", "gerber"]},
+    "yosys": {"label": "Yosys", "domain": "electronics", "kind": "reference",
+        "source": "YosysHQ/yosys", "url": "https://github.com/YosysHQ/yosys", "license": "ISC",
+        "installable": False, "verified": "2026-11-29",
+        "why": "Open synthesis reference for FPGA and ASIC flows.",
+        "caps": ["fpga", "logic-synthesis", "verilog"]},
+    "openems": {"label": "openEMS", "domain": "electronics", "kind": "reference",
+        "source": "thliebig/openEMS", "url": "https://github.com/thliebig/openEMS", "license": "GPL-3.0",
+        "installable": False, "verified": "2026-11-29",
+        "why": "Open electromagnetic field solver for signal integrity and RF work.",
+        "caps": ["emi-emc", "rf-design", "signal-integrity"]},
+    "sigrok-cli": {"label": "sigrok-cli", "domain": "electronics", "kind": "reference",
+        "source": "sigrokproject/sigrok-cli", "url": "https://github.com/sigrokproject/sigrok-cli",
+        "license": "GPL-3.0", "installable": False, "verified": "2026-11-29",
+        "why": "Logic capture and protocol decoding reference.",
+        "caps": ["logic-analyzer", "bus-identification", "protocol-reconstruction"]},
+    "ngspice": {"label": "ngspice", "domain": "electronics", "kind": "reference",
+        "source": "ngspice/ngspice", "url": "https://github.com/ngspice/ngspice",
+        "license": "Check the repository licence", "installable": False, "verified": "2026-11-29",
+        "why": "Circuit simulation reference for analog and mixed work.",
+        "caps": ["circuit-simulation", "circuit-analysis", "analog-electronics"]},
+    "esp-idf": {"label": "ESP-IDF", "domain": "embedded", "kind": "reference",
+        "source": "espressif/esp-idf", "url": "https://github.com/espressif/esp-idf", "license": "Apache-2.0",
+        "installable": False, "verified": "2026-11-29",
+        "why": "Official ESP32 framework, build system and HAL reference.",
+        "caps": ["microcontroller", "firmware-development", "wifi", "ble"]},
+    "zephyr": {"label": "Zephyr RTOS", "domain": "embedded", "kind": "reference",
+        "source": "zephyrproject-rtos/zephyr", "url": "https://github.com/zephyrproject-rtos/zephyr",
+        "license": "Apache-2.0", "installable": False, "verified": "2026-11-29",
+        "why": "RTOS reference for drivers, device trees and boards.",
+        "caps": ["rtos", "device-tree", "peripheral-drivers"]},
+    "freertos-kernel": {"label": "FreeRTOS kernel", "domain": "embedded", "kind": "reference",
+        "source": "FreeRTOS/FreeRTOS-Kernel", "url": "https://github.com/FreeRTOS/FreeRTOS-Kernel",
+        "license": "MIT", "installable": False, "verified": "2026-11-29",
+        "why": "Small RTOS kernel to read when reasoning about tasks, queues and priority inversion.",
+        "caps": ["rtos", "interrupts", "dma"]},
+    "pico-sdk": {"label": "Raspberry Pi Pico SDK", "domain": "embedded", "kind": "reference",
+        "source": "raspberrypi/pico-sdk", "url": "https://github.com/raspberrypi/pico-sdk",
+        "license": "BSD-3-Clause", "installable": False, "verified": "2026-11-29",
+        "why": "RP2040 and RP2350 SDK reference for peripherals and PIO.",
+        "caps": ["microcontroller", "peripheral-drivers", "embedded-c"]},
+    "cmsis-6": {"label": "Arm CMSIS 6", "domain": "embedded", "kind": "reference",
+        "source": "ARM-software/CMSIS_6", "url": "https://github.com/ARM-software/CMSIS_6",
+        "license": "Apache-2.0", "installable": False, "verified": "2026-11-29",
+        "why": "Arm Cortex-M core, DSP and driver interfaces.",
+        "caps": ["microcontroller", "embedded-c", "interrupts"]},
 }
 
 # Names that act as a workflow spine. At most one is selected, because their instructions overlap by design.
@@ -2805,10 +2899,14 @@ def migrate(c):
         created_at integer not null default 0,
         updated_at integer not null default 0,
         verified_at integer not null default 0,
-        promoted_to text not null default '');
+        promoted_to text not null default '',
+        evidence text not null default '');
     create index if not exists knowledge_topic on knowledge(topic);
     create index if not exists knowledge_status on knowledge(status);
     """)
+    khave = {r[1] for r in c.execute("pragma table_info(knowledge)")}
+    if "evidence" not in khave:
+        c.execute("alter table knowledge add column evidence text not null default ''")
     have = {r[1] for r in c.execute("pragma table_info(skills)")}
     if "token_estimate" not in have:
         c.execute("alter table skills add column token_estimate integer not null default 0")
@@ -3402,9 +3500,10 @@ def tool_install_hint(tid: str, spec: dict) -> str:
     return "install from the vendor or your package manager"
 
 
-def recommend_tools(c, analysis: dict, selected: list | None = None, limit: int = 6) -> list[dict]:
+def recommend_tools(c, analysis: dict, selected: list | None = None, limit: int = 8) -> list[dict]:
     """Tools whose capabilities cover the task's core needs. Relevance comes first; availability is only a
-    tiebreak and a status, because a missing correct tool is better than a present wrong one."""
+    tiebreak and a status, because a missing correct tool is better than a present wrong one. A tool that adds
+    no new capability after a better one is skipped, so three disassemblers do not fill the list."""
     req = analysis.get("requirements") or {}
     need = {cap: v["weight"] for cap, v in req.items() if v["weight"] >= 0.5}
     for s in selected or []:
@@ -3413,19 +3512,23 @@ def recommend_tools(c, analysis: dict, selected: list | None = None, limit: int 
     if not need:
         return []
     core = {cap for cap, v in req.items() if v["weight"] >= 0.8}
-    primary = set(analysis.get("primary_domains") or [])
+    core_domains = {CAPABILITIES[cap][1] for cap in core if cap in CAPABILITIES}
+    top_domain = analysis["domains"][0]["id"] if analysis.get("domains") else ""
     scored = []
     for tid, spec in tool_specs(c).items():
         if PLATFORM not in spec["platforms"]:
             continue
-        if not spec["caps"] or need.get(spec["caps"][0], 0.0) < 0.5:
-            continue  # the first capability is the tool's primary purpose; a generic side match is not enough
-        if spec["domain"] not in primary and need.get(spec["caps"][0], 0.0) < 1.0:
-            continue  # a tool outside the task's domains must be a direct core match
+        if spec["domain"] in {"writing", "media"} and top_domain not in {"writing", "media", "research"}:
+            continue  # a report tool is not a technical instrument; keep it for writing tasks
+        lead = spec["caps"][:2]
+        if not lead or max(need.get(cap, 0.0) for cap in lead) < 0.5:
+            continue  # one of the tool's two main capabilities must be needed
+        if spec["domain"] not in core_domains and max(need.get(cap, 0.0) for cap in lead) < 1.0:
+            continue  # a tool outside the task's core domains must be a direct core match
         score = sum(need.get(cap, 0.0) for cap in spec["caps"])
         if not score:
             continue
-        if spec["domain"] in primary:
+        if spec["domain"] in core_domains:
             score += 0.5
         if set(spec["caps"]) & core:
             score += 0.7
@@ -3434,9 +3537,15 @@ def recommend_tools(c, analysis: dict, selected: list | None = None, limit: int 
         scored.append((score, tid, spec))
     scored.sort(key=lambda x: (-x[0], x[1]))
     per_domain: dict[str, int] = {}
+    covered: set[str] = set()
+    primary_covered: set[str] = set()
     out = []
     for score, tid, spec in scored:
-        if per_domain.get(spec["domain"], 0) >= 3:
+        if per_domain.get(spec["domain"], 0) >= 6:
+            continue
+        primary = spec["caps"][0]
+        new = (set(spec["caps"]) & set(need)) - covered
+        if not new and (primary not in need or primary in primary_covered):
             continue
         available, path = tool_available(spec)
         out.append({"name": tid, "label": spec["label"], "domain": spec["domain"],
@@ -3444,6 +3553,8 @@ def recommend_tools(c, analysis: dict, selected: list | None = None, limit: int 
                     "network": spec["network"], "verify": spec["verify"], "available": available,
                     "path": path, "install": "" if available else tool_install_hint(tid, spec),
                     "score": round(score, 2)})
+        covered |= set(spec["caps"])
+        primary_covered.add(primary)
         per_domain[spec["domain"]] = per_domain.get(spec["domain"], 0) + 1
         if len(out) >= limit:
             break
@@ -3652,12 +3763,12 @@ def analyze_task(prompt: str, cfg: dict | None = None) -> dict:
     abstain = (not strong) or (not req) or confidence < 0.35
 
     verification, safety = [], []
-    for d in domains:
-        verification += DOMAINS[d["id"]]["verify"]
-        safety += DOMAINS[d["id"]]["safety"]
     for s in scenarios:
         verification += SCENARIOS[s["id"]].get("verify", [])
         safety += SCENARIOS[s["id"]].get("safety", [])
+    for d in domains:
+        verification += DOMAINS[d["id"]]["verify"]
+        safety += DOMAINS[d["id"]]["safety"]
     for cap in req:
         if cap in VERIFY_CAPS:
             verification.append(VERIFY_CAPS[cap])
@@ -3854,7 +3965,8 @@ def compose(c, cfg: dict, analysis: dict, limit: int | None = None, budget: int 
                      for c in DELIVERABLES.get(d["id"], (None, None, []))[2] if c in CAPABILITIES}
     core_names = set(core)
     support = {k: v for k, v in req.items() if k not in core}
-    deliv_core_domains = deliv_domains - {"quality"}
+    # a report or document deliverable does not narrow the technical domain; a dashboard, page or video does
+    deliv_core_domains = deliv_domains - {"quality", "writing", "research"}
     deliv_caps = {c for d in analysis.get("deliverables", []) for c in
                   DELIVERABLES.get(d["id"], (None, None, []))[2] if c in CAPABILITIES}
     deliv_keys = [k for d in analysis.get("deliverables", [])[:1] for k in DELIVERY_NAME_HINTS.get(d["id"], [])]
@@ -3906,7 +4018,7 @@ def compose(c, cfg: dict, analysis: dict, limit: int | None = None, budget: int 
         strict_security = bool(analysis.get("scenarios")) and \
             analysis["scenarios"][0]["id"] in SECURITY_SCENARIOS
         if strict_security and top1 in scenario_core:
-            primary_caps = SCENARIO_PRIMARY.get(analysis["scenarios"][0]["id"]) or [primary_cap]
+            primary_caps = SCENARIO_PRIMARY.get(analysis["scenarios"][0]["id"]) or list(scenario_core)
             if not any(sc.get(c, 0) >= 0.35 for c in primary_caps if c):
                 continue
         if name in RESEARCH_NAMES and not (scenario_core & {"research", "source-evaluation", "fact-checking",
@@ -3917,7 +4029,8 @@ def compose(c, cfg: dict, analysis: dict, limit: int | None = None, budget: int 
         if primary and not (cand_domains & primary):
             if role not in ("verification", "workflow", "principle") or core_cov < 0.08:
                 continue
-        if role == "specialist" and deliv_core_domains and not (cand_domains & deliv_core_domains):
+        if role == "specialist" and deliv_core_domains and (deliv_core_domains & focus) \
+                and not (cand_domains & deliv_core_domains):
             continue
         if role == "specialist" and focus and not (cand_domains & focus):
             if not any(re.search(r"(?<![a-z])" + re.escape(k), name.lower()) for k in deliv_keys):
@@ -5809,6 +5922,349 @@ def cmd_tools(a):
             f"{short(r['purpose'], 72)}")
     say(f"{sum(1 for r in rows if r['available'])}/{len(rows)} available. "
         "`tools show NAME` for detail; `tools plan \"<task>\"` for a recommendation.")
+
+
+KNOW_SECRET_RX = re.compile(
+    r"AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-[A-Za-z0-9_-]{20,}|\bghp_[A-Za-z0-9]{20,}|"
+    r"\bxox[baprs]-[A-Za-z0-9-]{10,}|\b(password|passwd|secret|api[_-]?key|access[_-]?token)\b\s*[:=]\s*\S{6,}",
+    re.I)
+
+
+def looks_secret(*texts) -> bool:
+    return any(KNOW_SECRET_RX.search(str(t or "")) for t in texts)
+
+
+def _know_row(c, id_or_topic):
+    raw = str(id_or_topic or "").strip()
+    if raw.isdigit():
+        return c.execute("select * from knowledge where id=?", (int(raw),)).fetchone()
+    return c.execute("select * from knowledge where topic=? order by updated_at desc limit 1", (raw,)).fetchone()
+
+
+def _know_text(r) -> str:
+    parts = [f"#{r['id']} [{r['status']}] {r['topic']}: {r['claim']}"]
+    if r["source"]:
+        parts.append(f"  source: {r['source']}" + (f" ({r['source_date']})" if r["source_date"] else ""))
+    if r["version"] or r["hardware_rev"]:
+        parts.append(f"  version: {r['version'] or '-'}  hardware: {r['hardware_rev'] or '-'}")
+    parts.append(f"  confidence: {r['confidence']}")
+    if r["evidence"]:
+        parts.append(f"  evidence: {r['evidence']}")
+    return "\n".join(parts)
+
+
+def cmd_know(a):
+    """Technical knowledge with provenance, separate from the skill bank. A promoted note becomes a draft
+    skill for review; it never enters the bank by itself."""
+    c = db()
+    action = a.action or "list"
+    args = list(a.args or [])
+    if action == "add":
+        if len(args) < 2:
+            die('know add needs a topic and a claim: skills-gate know add "power rail" "3.3V is missing"')
+        topic, claim = args[0].strip(), " ".join(args[1:]).strip()
+        if not topic or not claim:
+            die("topic and claim must not be empty")
+        if looks_secret(topic, claim, a.detail, a.source) and not a.allow_secret:
+            die("this looks like a secret; keep secrets out of shared knowledge or pass --allow-secret")
+        at = now()
+        c.execute("insert into knowledge (topic, claim, detail, source, source_date, version, hardware_rev,"
+                  " confidence, status, tags, project, created_at, updated_at, evidence)"
+                  " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (topic, claim, a.detail or "", a.source or "", a.source_date or "", a.version or "",
+                   a.hardware_rev or "", a.confidence, "draft", " ".join(a.tags or []), a.project or "", at, at, ""))
+        kid = c.execute("select last_insert_rowid()").fetchone()[0]
+        activity(c, "knowledge_add", detail=f"#{kid} {short(topic, 60)}")
+        c.commit()
+        if a.json:
+            say(json.dumps(dict(_know_row(c, kid)), indent=1))
+            return
+        say(f"[know] #{kid} {topic} (draft; add a source, then `skills-gate know verify {kid}`)")
+        return
+    if action == "search":
+        query = " ".join(args).strip()
+        if not query:
+            die("know search needs words")
+        like = f"%{query}%"
+        rows = c.execute("select * from knowledge where topic like ? or claim like ? or detail like ? or tags like ?"
+                         " order by case status when 'verified' then 0 when 'draft' then 1 else 2 end,"
+                         " updated_at desc limit ?", (like, like, like, like, a.limit)).fetchall()
+        if a.json:
+            say(json.dumps([dict(r) for r in rows], indent=1))
+            return
+        if not rows:
+            say("no knowledge matches")
+        for r in rows:
+            say(_know_text(r))
+        return
+    if action in ("show", "verify", "stale", "retire", "promote"):
+        r = _know_row(c, args[0] if args else "")
+        if not r:
+            die(f"no knowledge entry {args[0] if args else ''!r}")
+        if action == "show":
+            if a.json:
+                say(json.dumps(dict(r), indent=1))
+                return
+            say(_know_text(r))
+            if r["detail"]:
+                say("  detail: " + short(r["detail"], 500))
+            if r["tags"]:
+                say("  tags: " + r["tags"])
+            if r["promoted_to"]:
+                say("  draft: " + r["promoted_to"])
+            return
+        if action == "verify":
+            evidence = (a.evidence or r["evidence"] or "").strip()
+            if not r["source"] and not evidence:
+                die("verify needs a source or --evidence that shows the claim is true")
+            if looks_secret(a.evidence) and not a.allow_secret:
+                die("the evidence looks like a secret; keep secrets out of shared knowledge")
+            c.execute("update knowledge set status='verified', verified_at=?, updated_at=?, evidence=? where id=?",
+                      (now(), now(), evidence, r["id"]))
+            c.commit()
+            say(f"[know] #{r['id']} verified" + (f" against {short(r['source'], 80)}" if r["source"] else ""))
+            return
+        if action in ("stale", "retire"):
+            status = "stale" if action == "stale" else "retired"
+            c.execute("update knowledge set status=?, updated_at=? where id=?", (status, now(), r["id"]))
+            c.commit()
+            say(f"[know] #{r['id']} marked {status}")
+            return
+        # promote
+        if r["status"] != "verified" and not a.force:
+            die(f"#{r['id']} is {r['status']}; verify it first or pass --force")
+        if looks_secret(r["claim"], r["detail"], r["evidence"], r["source"]) and not a.allow_secret:
+            die("this note looks like a secret and cannot be promoted")
+        name = a.name or re.sub(r"[^a-z0-9]+", "-", _norm_text(r["topic"])).strip("-")[:60]
+        if not NAME_RX.fullmatch(name or ""):
+            die(f"bad draft name {name!r}; pass --name")
+        caps = [norm_cap(x) for x in (a.caps or [])]
+        if not caps:
+            caps = [norm_cap(x) for x in (r["tags"] or "").split()]
+        caps = [x for x in caps if x and x in CAPABILITIES]
+        dest = DRAFTS / name
+        md = dest / "SKILL.md"
+        if md.exists() and not a.force:
+            die(f"draft already exists at {md}; pass --force to replace it")
+        dest.mkdir(parents=True, exist_ok=True)
+        desc = short(r["claim"].replace('"', "'"), 200)
+        body = ["---", f"name: {name}", f'description: "{desc}"']
+        if caps:
+            body.append("capabilities: " + ", ".join(caps))
+        body += ["---", "", f"# {r['topic']}", "", r["claim"], ""]
+        if r["detail"]:
+            body += ["## Context", "", r["detail"], ""]
+        body += ["## Verification", "", r["evidence"] or "Not yet verified outside the note.", ""]
+        body += ["## Provenance", "", f"Source: {r['source'] or 'not recorded'}",
+                 f"Source date: {r['source_date'] or 'not recorded'}",
+                 f"Version: {r['version'] or 'not recorded'}",
+                 f"Hardware revision: {r['hardware_rev'] or 'not recorded'}",
+                 f"Confidence: {r['confidence']}",
+                 f"Promoted from knowledge #{r['id']} on {day(now())}. Review before banking.", ""]
+        md.write_text("\n".join(body))
+        c.execute("update knowledge set promoted_to=?, updated_at=? where id=?", (str(dest), now(), r["id"]))
+        activity(c, "knowledge_promote", detail=f"#{r['id']} -> {name}")
+        c.commit()
+        if a.json:
+            say(json.dumps({"id": r["id"], "draft": str(dest), "name": name, "caps": caps}, indent=1))
+            return
+        say(f"[know] #{r['id']} promoted to a draft at {dest}")
+        say(f"Review it, then `skills-gate add {dest} --yes`. It is not in the bank yet.")
+        return
+    # list
+    rows = c.execute("select * from knowledge where (?='' or status=?)"
+                     " order by updated_at desc limit ?", (a.status or "", a.status or "", a.limit)).fetchall()
+    if a.json:
+        say(json.dumps([dict(r) for r in rows], indent=1))
+        return
+    if not rows:
+        say("no knowledge yet; `skills-gate know add \"<topic>\" \"<claim>\" --source <url>`")
+    for r in rows:
+        say(_know_text(r))
+
+
+def computer_use_plan(task: str) -> dict:
+    """The interface ladder and the evidence contract for a computer-use task. This selects an interface; it
+    does not drive the GUI, so the agent still has to observe the result and pass `computer-use verify`."""
+    text = _norm_text(task)
+    ladder = [
+        {"rank": 1, "interface": "direct API", "reliability": "highest",
+         "use_when": "the application exposes an API, webhook or stable SDK"},
+        {"rank": 2, "interface": "CLI", "reliability": "high",
+         "use_when": "the application or its data has a documented command line"},
+        {"rank": 3, "interface": "browser automation", "reliability": "high",
+         "use_when": "the target is a web page; drive it with Playwright or CDP locators, not pixels"},
+        {"rank": 4, "interface": "accessibility API", "reliability": "medium",
+         "use_when": "the target is a desktop app with an accessibility tree"},
+        {"rank": 5, "interface": "GUI automation", "reliability": "low",
+         "use_when": "no API, CLI or accessibility path exists; use keyboard before mouse"},
+        {"rank": 6, "interface": "remote desktop", "reliability": "low",
+         "use_when": "the target is only reachable through RDP or VNC"},
+    ]
+    if re.search(r"\b(api|endpoint|webhook|sdk)\b", text):
+        rec, why = "direct API", "the task names an API or SDK"
+    elif re.search(r"\b(cli|terminal|shell|command line)\b", text):
+        rec, why = "CLI", "the task names a command line"
+    elif re.search(r"\b(desktop|native app|window|dialog|file picker|menu)\b", text):
+        rec, why = "accessibility API", "the target is a desktop application"
+    elif re.search(r"\b(browser|web app|web page|web console|url|form)\b", text):
+        rec, why = "browser automation", "the target is a web interface"
+    else:
+        rec, why = "inspect for an API or CLI first", "no interface is named, so do not start with pixels"
+    return {
+        "task": task.strip(), "recommended": rec, "reason": why, "interface_ladder": ladder,
+        "execution": [
+            "Identify the target application and the exact state to change.",
+            "Look for an API, CLI or accessibility path before GUI automation.",
+            "Select the most reliable interface and record why.",
+            "Observe the current state: screenshot and a state dump.",
+            "Act in small steps, one action at a time.",
+            "Verify the resulting state from the application, not from the click.",
+            "Recover from an unexpected dialog or a failed step, then retry once.",
+            "Report completion only from the observed result.",
+        ],
+        "evidence_required": ["screenshot before", "screenshot after", "application state dump",
+                              "changed record or file", "expected text or value"],
+        "verify_command": "skills-gate computer-use verify --before BEFORE --after AFTER "
+                          "--observation STATE.txt --expect \"the observed result\"",
+        "policy": ["prefer an API or CLI over pixels", "one action per verified step",
+                   "ask before a destructive or externally visible action",
+                   "never claim success without observed evidence"],
+    }
+
+
+def cmd_computer_use(a):
+    """Plan a GUI workflow, or verify before/after evidence before an agent claims the action succeeded."""
+    action = a.action or "plan"
+    if action == "plan":
+        task = " ".join(a.args or []).strip()
+        if not task:
+            die('computer-use plan needs a task: skills-gate computer-use plan "fill the export form"')
+        plan = computer_use_plan(task)
+        if a.json:
+            say(json.dumps(plan, indent=1))
+            return
+        say(f"computer-use: {short(task, 120)}")
+        say(f"Recommended interface: {plan['recommended']} ({plan['reason']})")
+        for step in plan["execution"]:
+            say(f"- {step}")
+        say("Verify: " + plan["verify_command"])
+        return
+    # verify
+    paths = {"before": a.before, "after": a.after, "observation": a.observation}
+    missing = [k for k, v in paths.items() if not v]
+    if missing:
+        die("computer-use verify needs " + ", ".join(f"--{k}" for k in missing))
+    expect = (a.expect or "").strip()
+    if not expect:
+        die("computer-use verify needs --expect, the text or value you expect in the observation")
+    data, hashes, reasons = {}, {}, []
+    for key, raw in paths.items():
+        p = Path(raw).expanduser()
+        if not p.is_file():
+            reasons.append(f"{key} file not found: {p}")
+            continue
+        raw_bytes = p.read_bytes()
+        if not raw_bytes:
+            reasons.append(f"{key} file is empty: {p}")
+        if len(raw_bytes) > 5_000_000:
+            raw_bytes = raw_bytes[:5_000_000]
+        hashes[key] = hashlib.sha256(raw_bytes).hexdigest()
+        if key == "observation":
+            data[key] = raw_bytes.decode("utf-8", errors="replace")
+    if "before" in hashes and "after" in hashes and hashes["before"] == hashes["after"] \
+            and not a.allow_unchanged:
+        reasons.append("before and after are identical; the screen may not have changed "
+                       "(pass --allow-unchanged if that is expected)")
+    observed = data.get("observation", "")
+    if observed and expect.lower() not in observed.lower():
+        reasons.append(f"observation does not contain {expect!r}")
+    ok = not reasons
+    out = {"ok": ok, "expect": expect, "hashes": hashes, "reasons": reasons,
+           "observation_excerpt": short(observed, 400)}
+    if a.json:
+        say(json.dumps(out, indent=1))
+        if not ok:
+            raise SystemExit(1)
+        return
+    if not ok:
+        die("computer-use verification failed: " + "; ".join(reasons))
+    say("[ok] computer-use verification")
+    for key, h in hashes.items():
+        say(f"  {key}: sha256 {h}")
+    say(f"  observation contains {expect!r}")
+
+
+def cmd_curated(a):
+    """Curated upstream sources: list, show, adopt as a knowledge note, or install a skill collection after the
+    user's yes. Reference sources are never copied automatically."""
+    c = db()
+    action = a.action or "list"
+    args = list(a.args or [])
+    if action == "show":
+        name = args[0] if args else ""
+        entry = CURATED.get(name)
+        if not entry:
+            close = difflib.get_close_matches(name, list(CURATED), n=3)
+            die(f"no curated source {name!r}" + (f" (close: {', '.join(close)})" if close else ""))
+        out = dict(entry) | {"name": name}
+        if a.json:
+            say(json.dumps(out, indent=1))
+            return
+        say(f"{entry['label']} ({name})")
+        say(f"  domain: {entry['domain']}  kind: {entry['kind']}  licence: {entry['license']}")
+        say(f"  source: {entry['url']}")
+        say(f"  why: {entry['why']}")
+        say(f"  capabilities: {', '.join(entry['caps'])}")
+        say(f"  installable: {'yes' if entry['installable'] else 'no, reference only'}")
+        say(f"  checked: {entry['verified']}")
+        return
+    if action in ("adopt", "install"):
+        name = args[0] if args else ""
+        entry = CURATED.get(name)
+        if not entry:
+            die(f"no curated source {name!r}")
+        if action == "adopt":
+            existing = c.execute("select id from knowledge where source=?", (entry["url"],)).fetchone()
+            if existing:
+                say(f"[curated] {name} is already knowledge #{existing['id']}")
+                return
+            at = now()
+            c.execute("insert into knowledge (topic, claim, detail, source, source_date, version, hardware_rev,"
+                      " confidence, status, tags, project, created_at, updated_at, evidence)"
+                      " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (entry["label"], entry["why"],
+                       f"Curated reference for {entry['domain']}: {entry['url']} ({entry['license']}).",
+                       entry["url"], entry["verified"], "", "", "high", "draft",
+                       " ".join([entry["domain"]] + entry["caps"]), "", at, at, ""))
+            kid = c.execute("select last_insert_rowid()").fetchone()[0]
+            activity(c, "curated_adopt", detail=f"{name} -> knowledge #{kid}")
+            c.commit()
+            if a.json:
+                say(json.dumps({"id": kid, "name": name, "url": entry["url"], "status": "draft"}, indent=1))
+                return
+            say(f"[curated] {name} recorded as knowledge #{kid} (draft; add a local note, then verify)")
+            return
+        if not entry["installable"]:
+            die(f"{name} is reference only; use `curated show {name}` and read the source")
+        if not a.yes:
+            die(f"installing {name} pulls third-party skills; show the user the scan and run again with --yes")
+        cfg = config()
+        added = add_source(c, cfg, entry["source"], yes=True, only=a.only or None, via="curated")
+        if a.json:
+            say(json.dumps({"name": name, "added": added}, indent=1))
+            return
+        say(f"[curated] {len(added)} skill(s) added from {name}")
+        return
+    rows = [dict(entry, name=name) for name, entry in CURATED.items()
+            if not a.domain or entry["domain"] == a.domain]
+    if a.json:
+        say(json.dumps(rows, indent=1))
+        return
+    for r in sorted(rows, key=lambda x: (x["domain"], x["name"])):
+        say(f"{r['name']:<22} {r['domain']:<11} {r['kind']:<9} {r['license'][:32]:<32} {short(r['why'], 70)}")
+    say("`curated show NAME` for detail; `curated adopt NAME` writes a knowledge note; "
+        "only skill collections install, and only with --yes.")
 
 
 def cmd_scope(a):
@@ -7761,10 +8217,170 @@ def cmd_stats(a):
         say("suggestions: none recorded (is the prompt hook installed? `skills-gate hook`)")
 
 
+TECH_CASES = [
+    {"prompt": "Investigate this suspicious Windows executable and determine whether it is malicious",
+     "scenario": "malware-triage", "profiles": ["malware-reverse-engineer"],
+     "caps": ["malware-analysis", "static-analysis", "pe-analysis"], "skills": ["binary-triage"],
+     "tools": ["ghidra", "capa", "yara"], "verify": ["hash", "sandbox"]},
+    {"prompt": "Review this web API for OWASP Top 10 and authorization flaws",
+     "scenario": "appsec-review", "profiles": ["appsec-engineer"],
+     "caps": ["application-security", "api-security", "access-control"], "skills": ["appsec-reviewer"],
+     "tools": ["semgrep", "burp-suite"], "verify": ["OWASP", "reachable"]},
+    {"prompt": "Write a Sigma rule for suspicious PowerShell encoded commands",
+     "scenario": "detection-engineering", "profiles": ["detection-engineer"],
+     "caps": ["detection-engineering", "yara-sigma"], "skills": ["detection-writer"],
+     "tools": ["sigma-cli", "yara"], "verify": ["true positive", "data source"]},
+    {"prompt": "Reverse engineer this embedded network device firmware and reproduce its protocol",
+     "scenario": "firmware-reproduction", "profiles": ["firmware-reverse-engineer"],
+     "caps": ["firmware-analysis", "firmware-extraction", "protocol-reconstruction"],
+     "skills": ["firmware-re"], "tools": ["ghidra", "binwalk", "unblob"],
+     "verify": ["hash", "decode"]},
+    {"prompt": "Review this PCB layout and schematic for manufacturing problems",
+     "scenario": "pcb-review", "profiles": ["pcb-design-engineer"],
+     "caps": ["pcb-layout", "drc", "signal-integrity"], "skills": ["pcb-reviewer"],
+     "tools": ["kicad", "gerbv"], "verify": ["design rule", "stackup"]},
+    {"prompt": "Bring up a dead board with no power on the 3.3V rail",
+     "scenario": "board-bringup", "profiles": ["electronics-engineer"],
+     "caps": ["power-rail-diagnostics", "electrical-measurement"], "skills": ["board-repair"],
+     "tools": [], "verify": ["rail", "short"]},
+    {"prompt": "Diagnose an I2C communication failure on an STM32 sensor",
+     "scenario": "i2c-debug", "profiles": ["embedded-systems-engineer"],
+     "caps": ["i2c", "logic-analyzer"], "skills": ["i2c-debug"],
+     "tools": ["pulseview"], "verify": ["bus", "ACK"]},
+    {"prompt": "Automate a form in a desktop application and verify the result",
+     "scenario": "computer-use-task", "profiles": ["computer-use-operator"],
+     "caps": ["gui-automation", "state-verification"], "skills": ["gui-operator"],
+     "tools": ["pyautogui"], "verify": ["screenshot", "state"]},
+    {"prompt": "Write a kernel driver for a custom PCIe card",
+     "scenario": "os-kernel", "profiles": ["low-level-engineer"],
+     "caps": ["kernel-development", "syscalls"], "skills": ["kernel-dev"],
+     "tools": ["gdb"], "verify": ["VM", "ABI"]},
+    {"prompt": "Design an FPGA that does video processing in Verilog",
+     "scenario": "fpga-design", "profiles": ["fpga-engineer"],
+     "caps": ["fpga", "timing-analysis", "verilog"], "skills": ["fpga-dev"],
+     "tools": ["verilator", "yosys"], "verify": ["testbench", "timing"]},
+    {"prompt": "Research the Android boot process and extract the firmware from an authorized device",
+     "scenario": "mobile-device-research", "profiles": ["mobile-hardware-researcher"],
+     "caps": ["android-platform", "secure-boot", "firmware-extraction"], "skills": ["mobile-re"],
+     "tools": ["fastboot", "binwalk"], "verify": ["secure boot", "partition"]},
+    {"prompt": "Find the performance bottleneck in this service with a profile",
+     "scenario": "performance-investigation", "profiles": ["performance-engineer"],
+     "caps": ["performance-engineering", "profiling"], "skills": ["perf-hunter"],
+     "tools": ["perf"], "verify": ["baseline", "profile"]},
+    {"prompt": "what should I eat for dinner", "abstain": True},
+]
+
+
+def _verify_text(analysis: dict) -> str:
+    parts = list(analysis.get("verification") or [])
+    for vp in analysis.get("verification_profile") or []:
+        parts += list(vp.get("proof") or [])
+        parts += list(vp.get("evidence") or [])
+    return " ".join(parts).lower()
+
+
+def technical_bench(c, cfg: dict, show: int = 10, as_json: bool = False):
+    """The Phase II benchmark: classification, capability recall, profile and tool selection, verification
+    coverage, context cost and latency, measured on the current bank."""
+    ensure_caps(c)
+    rows = skill_rows(c)
+    bank_names = {r["name"] for r in rows}
+    totals = {k: 0.0 for k in ("scenario", "caps", "profiles", "tools", "verify")}
+    counts = {k: 0 for k in ("scenario", "caps", "profiles", "tools", "verify")}
+    skill_hits = skill_eligible = skill_top3 = 0
+    abstain_ok = abstain_total = 0
+    tokens, latency = [], []
+    misses = []
+    for case in TECH_CASES:
+        t0 = time.perf_counter()
+        analysis = analyze_task(case["prompt"], cfg)
+        if analysis["abstain"]:
+            result = {"selected": [], "tools": []}
+            md = ""
+        else:
+            result = compose(c, cfg, analysis, limit=5, rerank=False)
+            md = profile_markdown(result, cfg, 0)
+        latency.append((time.perf_counter() - t0) * 1000)
+        tokens.append(len(md) // 4)
+        if case.get("abstain"):
+            abstain_total += 1
+            abstain_ok += bool(analysis["abstain"])
+            if not analysis["abstain"]:
+                misses.append({"prompt": case["prompt"], "kind": "false activation",
+                               "got": [s["id"] for s in analysis["scenarios"]][:3]})
+            continue
+        got_scen = [s["id"] for s in analysis["scenarios"]]
+        totals["scenario"] += case["scenario"] in got_scen
+        counts["scenario"] += 1
+        expected_caps = set(case.get("caps") or [])
+        if expected_caps:
+            totals["caps"] += len(expected_caps & set(analysis["requirements"])) / len(expected_caps)
+            counts["caps"] += 1
+        expected_profiles = set(case.get("profiles") or [])
+        if expected_profiles:
+            totals["profiles"] += bool(expected_profiles & {p["id"] for p in analysis["profiles"]})
+            counts["profiles"] += 1
+        expected_tools = set(case.get("tools") or [])
+        got_tools = {t["name"] for t in result.get("tools") or []}
+        if expected_tools:
+            totals["tools"] += len(expected_tools & got_tools) / len(expected_tools)
+            counts["tools"] += 1
+        expected_verify = [v.lower() for v in case.get("verify") or []]
+        if expected_verify:
+            text = _verify_text(analysis)
+            totals["verify"] += sum(1 for v in expected_verify if v in text) / len(expected_verify)
+            counts["verify"] += 1
+        expected_skills = [s for s in case.get("skills") or [] if s in bank_names]
+        if expected_skills:
+            skill_eligible += 1
+            picked = [s["name"] for s in result.get("selected") or []]
+            if set(expected_skills) & set(picked):
+                skill_hits += 1
+            if set(expected_skills) & set(picked[:3]):
+                skill_top3 += 1
+        if case["scenario"] not in got_scen:
+            misses.append({"prompt": case["prompt"], "kind": "scenario", "wanted": case["scenario"],
+                           "got": got_scen[:3]})
+    out = {
+        "cases": len(TECH_CASES),
+        "scenario_accuracy": round(totals["scenario"] / max(1, counts["scenario"]), 3),
+        "capability_recall": round(totals["caps"] / max(1, counts["caps"]), 3),
+        "profile_accuracy": round(totals["profiles"] / max(1, counts["profiles"]), 3),
+        "skill_recall@3": round(skill_top3 / skill_eligible, 3) if skill_eligible else None,
+        "skill_recall": round(skill_hits / skill_eligible, 3) if skill_eligible else None,
+        "tool_recall@5": round(totals["tools"] / max(1, counts["tools"]), 3),
+        "verification_coverage": round(totals["verify"] / max(1, counts["verify"]), 3),
+        "abstain_accuracy": round(abstain_ok / abstain_total, 3) if abstain_total else None,
+        "avg_profile_tokens": round(sum(tokens) / max(1, len(tokens)), 1),
+        "avg_latency_ms": round(sum(latency) / max(1, len(latency)), 1),
+        "eligible_skill_cases": skill_eligible,
+        "misses": misses[: max(1, show)],
+    }
+    if as_json:
+        say(json.dumps(out, indent=1))
+        return out
+    say(f"technical {out['cases']} cases: scenario {out['scenario_accuracy']:.2f}, "
+        f"capability {out['capability_recall']:.2f}, profile {out['profile_accuracy']:.2f}, "
+        f"skill@3 {out['skill_recall@3'] if out['skill_recall@3'] is not None else '-'}, "
+        f"tool@5 {out['tool_recall@5']:.2f}, verify {out['verification_coverage']:.2f}")
+    say(f"abstain {out['abstain_accuracy'] if out['abstain_accuracy'] is not None else '-'}, "
+        f"profile ~{out['avg_profile_tokens']} tokens, {out['avg_latency_ms']} ms per case, "
+        f"skill cases eligible {out['eligible_skill_cases']}")
+    for m in out["misses"]:
+        say(f"  miss: {short(m['prompt'], 56)!r} {m['kind']} wanted {m.get('wanted', m.get('kind'))}, "
+            f"got {m.get('got')}")
+    return out
+
+
 def cmd_bench(a):
-    """Ranking quality on a JSONL file of {"prompt": ..., "expect": name | [names]}."""
+    """Ranking quality on JSONL cases, or the built-in Phase II technical benchmark."""
     c = db()
     cfg = config()
+    if getattr(a, "technical", False):
+        technical_bench(c, cfg, show=a.show, as_json=a.json)
+        return
+    if not a.file:
+        die("bench needs a JSONL file, or --technical for the built-in technical benchmark")
     rows = skill_rows(c)
     idx = Index(rows)
     cases = [json.loads(ln) for ln in Path(a.file).read_text().splitlines() if ln.strip()]
@@ -9684,6 +10300,12 @@ MCP_TOOLS = [
      "inputSchema": {"type": "object", "properties": {
          "action": {"type": "string", "enum": ["list", "show", "add", "remove"]},
          "path": {"type": "string"}, "kind": {"type": "string"}, "agent": {"type": "string"}}}},
+    {"name": "skills_computer_use", "description": "Plan a computer-use workflow, or verify before/after "
+     "evidence before claiming a GUI action succeeded. Prefer an API or CLI when one exists.",
+     "inputSchema": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["plan", "verify"]}, "task": {"type": "string"},
+         "before": {"type": "string"}, "after": {"type": "string"}, "observation": {"type": "string"},
+         "expect": {"type": "string"}, "allow_unchanged": {"type": "boolean"}}}},
 ]
 
 
@@ -9735,6 +10357,14 @@ def mcp_call(name: str, args: dict) -> tuple[str, bool]:
                                      + ([args["path"]] if args.get("path") else [])
                                      + (["--kind", args["kind"]] if args.get("kind") else [])
                                      + (["--agent", args["agent"]] if args.get("agent") else [])),
+        "skills_computer_use": lambda: (["computer-use", args.get("action", "plan")]
+                                       + ([args["task"]] if args.get("task") else [])
+                                       + (["--before", args["before"]] if args.get("before") else [])
+                                       + (["--after", args["after"]] if args.get("after") else [])
+                                       + (["--observation", args["observation"]] if args.get("observation") else [])
+                                       + (["--expect", args["expect"]] if args.get("expect") else [])
+                                       + (["--allow-unchanged"] if args.get("allow_unchanged") else [])
+                                       + ["--json"]),
     }.get(name)
     if argv is None:
         return f"unknown tool {name}", False
@@ -9886,6 +10516,48 @@ def main(argv=None):
     p.add_argument("--limit", type=int, default=8, help="plan: at most this many tools")
     p.add_argument("--json", action="store_true")
     p.set_defaults(f=cmd_tools)
+    p = sp.add_parser("know", help="technical knowledge: add | search | show | list | verify | stale | retire | promote")
+    p.add_argument("action", nargs="?", choices=["add", "search", "show", "list", "verify", "stale", "retire",
+                                                 "promote"], default="list")
+    p.add_argument("args", nargs="*", help="topic and claim for add; words for search; an id for the rest")
+    p.add_argument("--detail", help="add: context, procedure or caveat")
+    p.add_argument("--source", help="add: URL, datasheet, advisory or repository")
+    p.add_argument("--source-date", help="add: publication or retrieval date")
+    p.add_argument("--version", help="add: software or firmware version")
+    p.add_argument("--hardware-rev", help="add: board or hardware revision")
+    p.add_argument("--confidence", choices=["low", "medium", "high"], default="medium")
+    p.add_argument("--tags", nargs="+", help="add: tags, including capability ids")
+    p.add_argument("--project", help="add: repo or project this note belongs to")
+    p.add_argument("--evidence", help="verify: what shows the claim is true")
+    p.add_argument("--status", help="list: only draft, verified, stale or retired")
+    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--name", help="promote: draft skill name")
+    p.add_argument("--caps", nargs="+", help="promote: capability ids for the draft")
+    p.add_argument("--force", action="store_true", help="promote: replace a draft, or promote an unverified note")
+    p.add_argument("--allow-secret", action="store_true",
+                   help="override the secret check; only after you confirmed it is not a secret")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(f=cmd_know)
+    p = sp.add_parser("computer-use", help="plan a GUI workflow and verify observed evidence before claiming success")
+    p.add_argument("action", nargs="?", choices=["plan", "verify"], default="plan")
+    p.add_argument("args", nargs="*", help="plan: the task")
+    p.add_argument("--before", help="verify: screenshot or state before the action")
+    p.add_argument("--after", help="verify: screenshot or state after the action")
+    p.add_argument("--observation", help="verify: text dump of the application state after the action")
+    p.add_argument("--expect", help="verify: text or value that must appear in the observation")
+    p.add_argument("--allow-unchanged", action="store_true",
+                   help="verify: before and after may be identical when no visible change is expected")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(f=cmd_computer_use)
+    p = sp.add_parser("curated", help="curated upstream references and skill collections for security, electronics "
+                                        "and embedded work")
+    p.add_argument("action", nargs="?", choices=["list", "show", "adopt", "install"], default="list")
+    p.add_argument("args", nargs="*", help="a curated name")
+    p.add_argument("--domain", help="list: only security, electronics, embedded or general")
+    p.add_argument("--only", nargs="+", help="install: only these skill names from the collection")
+    p.add_argument("--yes", action="store_true", help="install: the user agreed to the third-party install")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(f=cmd_curated)
     p = sp.add_parser("scope", help="show, set (<skill> <folder>) or clear a skill's project scope; --migrate")
     p.add_argument("skill", nargs="?")
     p.add_argument("path", nargs="?")
@@ -10160,11 +10832,12 @@ def main(argv=None):
     p.add_argument("--days", type=int, default=30)
     p.add_argument("--limit", type=int, default=10)
     p.set_defaults(f=cmd_stats)
-    p = sp.add_parser("bench", help="measure the ranker on a JSONL file of {prompt, expect}")
-    p.add_argument("file")
+    p = sp.add_parser("bench", help="measure the ranker on JSONL cases, or run the Phase II technical benchmark")
+    p.add_argument("file", nargs="?")
     p.add_argument("-k", type=int, default=3)
     p.add_argument("--show", type=int, default=10)
     p.add_argument("--orchestrate", action="store_true", help="benchmark profile selection, not only BM25")
+    p.add_argument("--technical", action="store_true", help="run the built-in Phase II technical benchmark")
     p.add_argument("--json", action="store_true")
     p.set_defaults(f=cmd_bench)
     sp.add_parser("mcp", help="serve search/suggest/use over MCP (stdio)").set_defaults(f=cmd_mcp)
