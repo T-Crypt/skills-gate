@@ -40,7 +40,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 HOME = Path(os.environ.get("SKILLS_GATE_HOME", Path.home() / ".skills-gate")).expanduser()
 BANK, COLD, GATED = HOME / "bank", HOME / "cold", HOME / "gated"
 DB, CONFIG, LANES_DIR = HOME / "gate.db", HOME / "config.json", HOME / "lanes"
@@ -216,7 +216,8 @@ CAPABILITIES = {
         ["debug", "root cause", "reproduce", "bug", "crash", "stack trace", "troubleshoot", "fails"],
         ["debugger", "logs"]),
     "refactoring": ("Refactoring", "software",
-        ["refactor", "clean up", "restructure", "extract", "rename", "simplify"], ["tests"]),
+        ["refactor", "clean up", "restructure", "extract method", "extract function", "rename", "simplify"],
+        ["tests"]),
     "code-review": ("Code review", "software",
         ["code review", "review diff", "pull request", "merge request", "critique the diff"], ["diff"]),
     "concurrency": ("Concurrency", "software",
@@ -450,8 +451,11 @@ CAPABILITIES = {
         ["rag", "retrieval", "embedding", "vector store", "chunk", "rerank"], ["embedding model"]),
     "quantization": ("Quantization", "ml",
         ["quantiz", "gguf", "int4", "q4", "awq", "exl2", "precision"], ["llama.cpp"]),
+    "cpu-architecture": ("CPU architecture", "low-level",
+        ["cpu architecture", "instruction set", "cache coherence", "branch predictor", "microarchitecture"],
+        []),
     "gpu-operations": ("GPU operations", "ml",
-        ["gpu", "vram", "cuda", "nvidia", "driver", "one gpu job"], ["nvidia-smi"]),
+        ["gpu", "vram", "cuda", "nvidia", "gpu driver", "one gpu job"], ["nvidia-smi"]),
 
     # research, writing, product
     "research": ("Research", "research",
@@ -484,7 +488,8 @@ CAPABILITIES = {
     "roadmap": ("Roadmap", "product",
         ["roadmap", "milestone", "phase", "release plan", "now next later"], []),
     "stakeholder-communication": ("Stakeholder communication", "product",
-        ["stakeholder", "update", "decision record", "executive", "communicat"], []),
+        ["stakeholder communication", "executive update", "decision record", "status update",
+         "steering committee"], []),
 
     # quality and performance
     "qa": ("QA", "quality",
@@ -528,6 +533,417 @@ CAPABILITIES = {
         ["shader", "glsl", "hlsl", "rendering", "graphics pipeline"], []),
     "level-design": ("Level design", "game",
         ["level design", "map design", "encounter", "layout"], []),
+
+    # application security, deep
+    "api-security": ("API security", "security",
+        ["api security", "bola", "broken object level authorization", "mass assignment", "rate limiting",
+         "api gateway security"], ["OWASP API Top 10", "Burp Suite"]),
+    "session-management": ("Session management", "security",
+        ["session management", "session fixation", "session hijack", "cookie flag", "jwt expiry",
+         "token revocation"], ["Burp Suite"]),
+    "authentication": ("Authentication", "security",
+        ["authentication", "login flow", "password policy", "mfa", "credential stuffing",
+         "password hash"], ["Burp Suite"]),
+    "access-control": ("Access control", "security",
+        ["access control", "authorization check", "rbac", "idor", "object level authorization",
+         "privilege check"], []),
+    "input-validation": ("Input validation", "security",
+        ["input validation", "sanitiz", "allowlist", "parameterized query", "output encoding",
+         "canonicaliz"], []),
+    "injection": ("Injection", "security",
+        ["sql injection", "sqli", "command injection", "ldap injection", "template injection",
+         "injection attack"], ["sqlmap", "Burp Suite"]),
+    "xss": ("Cross-site scripting", "security",
+        ["xss", "cross site scripting", "dom clobbering", "content security policy"], ["Burp Suite"]),
+    "ssrf": ("Server-side request forgery", "security",
+        ["ssrf", "server side request forgery", "metadata endpoint", "url allowlist"], []),
+    "csrf": ("Cross-site request forgery", "security",
+        ["csrf", "cross site request forgery", "same site cookie", "anti forgery token"], []),
+    "deserialization": ("Unsafe deserialization", "security",
+        ["deserialization", "deserialisation", "unsafe deserial", "pickle load", "yaml load"], []),
+    "memory-corruption": ("Memory corruption", "security",
+        ["memory corruption", "buffer overflow", "use after free", "heap overflow", "out of bounds write",
+         "integer overflow"], ["ASan"]),
+    "race-conditions": ("Race conditions", "security",
+        ["race condition", "toctou", "time of check", "double fetch", "concurrent request"], []),
+    "business-logic": ("Business logic flaws", "security",
+        ["business logic", "logic flaw", "workflow bypass", "price manipulation", "abuse case"], []),
+    "secure-code-review": ("Secure code review", "security",
+        ["secure code review", "security code review", "secure coding", "cwe", "sast finding"],
+        ["Semgrep", "CodeQL"]),
+    "dependency-security": ("Dependency security", "security",
+        ["dependency security", "vulnerable dependency", "dependency confusion", "typosquat",
+         "lockfile integrity", "software composition analysis"], ["Dependabot", "Trivy"]),
+    "supply-chain-security": ("Supply chain security", "security",
+        ["supply chain", "sbom", "software bill of materials", "provenance", "sigstore", "build integrity"],
+        ["SBOM"]),
+    "web-app-testing": ("Web application testing", "security",
+        ["web app testing", "web application test", "burp", "owasp zap", "ffuf", "directory brute"],
+        ["Burp Suite", "ZAP"]),
+    "api-pentest": ("API penetration testing", "security",
+        ["api pentest", "api penetration", "rest api test", "graphql test", "bola"], ["Burp Suite"]),
+    "network-pentest": ("Network penetration testing", "security",
+        ["network pentest", "network penetration", "service enumeration", "nmap scan", "smb enumeration"],
+        ["Nmap", "NetExec"]),
+    "ad-assessment": ("Active Directory assessment", "security",
+        ["active directory assessment", "ad assessment", "bloodhound", "kerberoast", "asrep",
+         "ldap enumeration"], ["BloodHound", "NetExec"]),
+    "cloud-assessment": ("Cloud security assessment", "security",
+        ["cloud assessment", "iam review", "s3 bucket", "azure rbac", "gcp iam", "metadata service"],
+        ["Prowler"]),
+    "privilege-escalation": ("Privilege escalation", "security",
+        ["privilege escalation", "privesc", "suid", "sudo abuse", "token impersonation",
+         "unquoted service"], ["LinPEAS", "WinPEAS"]),
+    "exploit-validation": ("Exploit validation", "security",
+        ["exploit validation", "validate the exploit", "prove impact", "reproducible exploit", "poc"],
+        ["pwntools"]),
+    "post-exploitation": ("Post-exploitation", "security",
+        ["post exploitation", "lateral movement", "credential access", "persistence"], ["C2"]),
+    "pe-analysis": ("PE analysis", "security",
+        ["pe file", "portable executable", "pe header", "pe imports", "pe section"], ["PE-bear", "pefile"]),
+    "elf-analysis": ("ELF analysis", "security",
+        ["elf file", "elf header", "elf binary", "elf section"], ["readelf"]),
+    "macho-analysis": ("Mach-O analysis", "security",
+        ["mach o", "macho binary", "fat binary", "lc load"], ["otool"]),
+    "disassembly": ("Disassembly", "security",
+        ["disassembl", "disassembly", "objdump", "instruction listing"], ["Ghidra", "objdump"]),
+    "decompilation": ("Decompilation", "security",
+        ["decompil", "decompiler", "pseudocode"], ["Ghidra", "IDA Free"]),
+    "api-tracing": ("API tracing", "security",
+        ["api tracing", "api monitor", "etw", "strace", "ltrace", "syscall trace"],
+        ["API Monitor", "ETW"]),
+    "process-injection": ("Process injection", "security",
+        ["process injection", "dll injection", "apc injection", "reflective load", "process hollowing"],
+        ["Process Hacker"]),
+    "persistence-analysis": ("Persistence analysis", "security",
+        ["persistence mechanism", "run key", "scheduled task", "launch agent", "service creation"],
+        ["Autoruns"]),
+    "behavioral-analysis": ("Behavioral analysis", "security",
+        ["behavioral analysis", "behaviour analysis", "sandbox report", "behavior report"],
+        ["CAPE", "Cuckoo"]),
+    "memory-forensics": ("Memory forensics", "security",
+        ["memory forensics", "memory dump", "volatility", "ram capture", "process memory"],
+        ["Volatility"]),
+    "yara-rules": ("YARA rules", "security",
+        ["yara rule", "yara signature", "rule authoring"], ["YARA"]),
+    "malware-classification": ("Malware classification", "security",
+        ["malware family", "family classification", "implant family", "stealer", "loader"], ["capa"]),
+    "soc-operations": ("SOC operations", "security",
+        ["soc", "security operations", "alert triage", "tier 1", "escalation"], ["SIEM"]),
+    "log-analysis": ("Log analysis", "security",
+        ["log analysis", "event log", "syslog", "journald", "windows event"], ["jq", "SIEM"]),
+    "vulnerability-management": ("Vulnerability management", "security",
+        ["vulnerability management", "patch management", "cvss", "remediation sla", "vulnerability scan"],
+        ["OpenVAS", "Trivy"]),
+    "security-automation": ("Security automation", "security",
+        ["soar", "security automation", "enrichment playbook", "automated response"], []),
+    "edr": ("Endpoint detection", "security",
+        ["edr", "endpoint detection", "defender for endpoint", "crowdstrike", "carbon black"], ["EDR"]),
+    "zero-trust": ("Zero trust", "security",
+        ["zero trust", "microsegmentation", "least privilege access", "policy enforcement point"], []),
+    "directory-services": ("Directory services", "security",
+        ["active directory", "ldap", "kerberos", "ntlm", "group policy", "domain controller"],
+        ["BloodHound"]),
+    "identity-federation": ("Identity federation", "security",
+        ["saml", "oauth", "oidc", "openid connect", "scim", "identity federation", "sso"], []),
+    "conditional-access": ("Conditional access", "security",
+        ["conditional access", "sign in risk", "mfa policy", "access policy"], ["Entra ID"]),
+    "pam": ("Privileged access management", "security",
+        ["privileged access", "pam", "cyberark", "just in time access", "break glass"], []),
+    "certificate-services": ("Certificate services", "security",
+        ["ad cs", "certificate services", "pki", "certificate template", "esc1"], ["Certipy"]),
+    "m365-security": ("Microsoft 365 security", "security",
+        ["microsoft 365", "m365", "exchange online", "sharepoint security", "teams security"], []),
+    "google-workspace": ("Google Workspace", "security",
+        ["google workspace", "g suite", "workspace security"], []),
+    "jumpcloud": ("JumpCloud", "security",
+        ["jumpcloud"], []),
+    "cve-research": ("CVE research", "security",
+        ["cve", "nvd", "vendor advisory", "affected version", "security advisory"], ["NVD"]),
+    "patch-analysis": ("Patch analysis", "security",
+        ["patch diff", "patch analysis", "fixed version", "commit diff", "root cause of the patch"],
+        ["Ghidra", "diff"]),
+    "standards-reading": ("Standards and RFCs", "research",
+        ["rfc", "specification", "standard", "ieee", "w3c"], []),
+    "vendor-docs": ("Vendor documentation", "research",
+        ["vendor documentation", "datasheet", "manual", "errata", "application note"], []),
+    "provenance": ("Provenance", "research",
+        ["provenance", "source date", "publication date", "revision", "verified against"], []),
+
+    # software engineering and low-level systems
+    "requirements-engineering": ("Requirements engineering", "software",
+        ["requirements engineering", "requirement decomposition", "traceability matrix", "shall statement"],
+        ["requirements doc"]),
+    "bdd": ("Behavior-driven development", "quality",
+        ["bdd", "behavior driven", "behaviour driven", "gherkin", "cucumber"], ["Cucumber"]),
+    "design-patterns": ("Design patterns", "software",
+        ["design pattern", "factory pattern", "strategy pattern", "solid principle", "dependency injection"],
+        []),
+    "memory-management": ("Memory management", "low-level",
+        ["memory management", "memory leak", "allocation", "ownership", "borrow checker",
+         "garbage collection"], ["valgrind"]),
+    "c-programming": ("C programming", "low-level",
+        ["c language", "c code", "c99", "c11", "malloc", "pointer arithmetic"], ["gcc"]),
+    "cpp-programming": ("C++ programming", "low-level",
+        ["c++", "cpp", "raii", "std::", "template metaprogram"], ["clang"]),
+    "rust-programming": ("Rust programming", "low-level",
+        ["rust", "cargo", "borrow checker", "unsafe block", "lifetime"], ["cargo"]),
+    "assembly-language": ("Assembly language", "low-level",
+        ["assembly language", "x86 assembly", "arm64 assembly", "nasm", "inline assembly"], ["objdump"]),
+    "abi": ("Application binary interface", "low-level",
+        ["abi", "calling convention", "name mangling", "struct layout", "application binary interface"],
+        []),
+    "compiler-toolchain": ("Compiler toolchain", "low-level",
+        ["compiler", "clang", "gcc", "llvm", "codegen", "optimization flag"], ["clang", "gcc"]),
+    "linker-loader": ("Linker and loader", "low-level",
+        ["linker", "linker script", "dynamic linking", "shared library", "plt", "got", "loader"],
+        ["ldd", "readelf"]),
+    "syscalls": ("System calls", "low-level",
+        ["syscall", "system call", "ptrace", "seccomp"], ["strace"]),
+    "kernel-development": ("Kernel development", "low-level",
+        ["kernel module", "kernel driver", "ioctl", "ebpf", "kernel interface"], ["eBPF"]),
+    "allocators": ("Memory allocators", "low-level",
+        ["allocator", "jemalloc", "slab allocator", "heap layout", "memory arena"], ["jemalloc"]),
+    "simd": ("SIMD", "low-level",
+        ["simd", "avx", "sse", "neon", "vectoriz"], ["compiler flags"]),
+    "gpu-programming": ("GPU programming", "low-level",
+        ["cuda", "gpgpu", "gpu kernel", "opencl", "rocm", "compute shader"], ["CUDA"]),
+
+    # systems engineering
+    "systems-engineering": ("Systems engineering", "systems",
+        ["systems engineering", "system lifecycle", "requirement allocation", "interface control", "v model"],
+        ["requirements traceability"]),
+    "failure-analysis": ("Failure analysis", "systems",
+        ["failure analysis", "fmea", "fault tree", "failure mode", "rcma"], []),
+    "fault-tolerance": ("Fault tolerance", "systems",
+        ["fault tolerance", "redundancy", "failover", "degraded mode", "watchdog"], []),
+    "interface-control": ("Interface control", "systems",
+        ["interface control", "icd", "interface definition", "hardware software interface"], ["ICD"]),
+    "systems-integration": ("Systems integration", "systems",
+        ["systems integration", "integration test", "end to end integration", "subsystem"], []),
+    "v-and-v": ("Verification and validation", "systems",
+        ["verification and validation", "v&v", "design verification", "validation plan"], []),
+    "technical-risk": ("Technical risk", "systems",
+        ["technical risk", "risk analysis", "risk mitigation", "technology readiness"], []),
+    "safety-critical": ("Safety-critical engineering", "systems",
+        ["safety critical", "safety-critical", "do-178c", "iso 26262", "misra", "asil"], []),
+
+    # electronics engineering
+    "circuit-analysis": ("Circuit analysis", "electronics",
+        ["circuit analysis", "kirchhoff", "thevenin", "nodal analysis", "impedance", "frequency response"],
+        ["ngspice"]),
+    "analog-electronics": ("Analog electronics", "electronics",
+        ["analog", "op amp", "operational amplifier", "bjt", "mosfet", "linear regulator"], ["LTspice"]),
+    "digital-electronics": ("Digital electronics", "electronics",
+        ["digital logic", "logic gate", "flip flop", "cmos", "truth table"], ["simulator"]),
+    "power-electronics": ("Power electronics", "electronics",
+        ["power electronics", "buck converter", "boost converter", "switching regulator", "ldo", "pwm"],
+        ["LTspice"]),
+    "signal-integrity": ("Signal integrity", "electronics",
+        ["signal integrity", "ringing", "overshoot", "crosstalk", "reflection", "eye diagram"],
+        ["oscilloscope"]),
+    "pcb-design": ("PCB design", "electronics",
+        ["pcb", "pcbs", "printed circuit board", "footprint", "netclass", "ratsnest"], ["KiCad"]),
+    "schematic-design": ("Schematic design", "electronics",
+        ["schematic", "netlist", "hierarchical sheet", "symbol library"], ["KiCad"]),
+    "component-selection": ("Component selection", "electronics",
+        ["component selection", "part selection", "alternate part", "derating", "lifecycle"], ["BOM"]),
+    "circuit-simulation": ("Circuit simulation", "electronics",
+        ["spice", "ltspice", "ngspice", "transient analysis", "ac sweep"], ["LTspice", "ngspice"]),
+    "datasheet-analysis": ("Datasheet analysis", "electronics",
+        ["datasheet", "absolute maximum", "electrical characteristics", "application note", "errata"], []),
+    "electrical-measurement": ("Electrical measurement", "electronics",
+        ["multimeter", "oscilloscope", "probe", "continuity", "voltage rail", "current draw"],
+        ["multimeter", "oscilloscope"]),
+    "thermal-analysis": ("Thermal analysis", "electronics",
+        ["thermal", "heatsink", "junction temperature", "thermal resistance", "airflow"],
+        ["thermal camera"]),
+    "pcb-layout": ("PCB layout", "electronics",
+        ["pcb layout", "placement", "routing", "copper pour", "via", "stackup"], ["KiCad"]),
+    "high-speed-routing": ("High-speed routing", "electronics",
+        ["high speed", "length matching", "serdes", "clock routing"], ["KiCad"]),
+    "differential-pairs": ("Differential pairs", "electronics",
+        ["differential pair", "differential routing", "skew"], []),
+    "controlled-impedance": ("Controlled impedance", "electronics",
+        ["controlled impedance", "50 ohm", "dielectric", "impedance target"], []),
+    "ground-planes": ("Ground planes", "electronics",
+        ["ground plane", "ground bounce", "star ground", "return path"], []),
+    "power-distribution": ("Power distribution", "electronics",
+        ["power distribution", "pdn", "decoupling", "bulk capacitor"], ["PDN analyzer"]),
+    "emi-emc": ("EMI and EMC", "electronics",
+        ["emi", "emc", "radiated emission", "conducted emission", "shielding", "ferrite"],
+        ["spectrum analyzer"]),
+    "drc": ("Design rule checking", "electronics",
+        ["design rule check", "drc", "clearance", "annular ring"], ["KiCad DRC"]),
+    "manufacturing": ("Manufacturing", "electronics",
+        ["manufacturing", "fabrication", "assembly", "dfm", "panelization", "solder mask"], []),
+    "bom": ("Bill of materials", "electronics",
+        ["bom", "bill of materials", "sourcing", "lcsc", "digikey", "mouser"], ["BOM"]),
+    "gerber": ("Gerber and fabrication data", "electronics",
+        ["gerber", "excellon", "drill file", "pick and place", "centroid"], ["gerbv"]),
+    "mechanical-design": ("Mechanical design", "electronics",
+        ["enclosure", "3d print", "mechanical design", "mounting", "cad", "freecad"], ["FreeCAD"]),
+    "microsoldering": ("Microsoldering", "electronics",
+        ["microsoldering", "rework", "hot air", "soldering iron", "flux", "solder wick"],
+        ["hot air station"]),
+    "smd-rework": ("SMD and BGA rework", "electronics",
+        ["smd", "0402", "0201", "qfn", "bga", "reball", "stencil"], ["hot air station"]),
+    "board-repair": ("Board repair", "electronics",
+        ["board repair", "pad repair", "trace repair", "jumper wire", "dead board"], ["microscope"]),
+    "power-rail-diagnostics": ("Power rail diagnostics", "electronics",
+        ["power rail", "short to ground", "voltage drop", "current draw", "thermal camera"],
+        ["multimeter"]),
+    "component-id": ("Component identification", "electronics",
+        ["component identification", "marking code", "package marking", "ic identification"],
+        ["microscope"]),
+    "package-id": ("Package identification", "electronics",
+        ["package identification", "qfp", "soic", "bga package", "qfn package", "sot 23"], []),
+    "pinout-analysis": ("Pinout analysis", "electronics",
+        ["pinout", "pin mapping", "ball map", "pin 1"], []),
+    "board-tracing": ("Board tracing", "electronics",
+        ["board tracing", "continuity test", "trace the net", "schematic extraction"], ["multimeter"]),
+    "component-substitution": ("Component substitution", "electronics",
+        ["substitute part", "equivalent part", "drop in replacement", "cross reference"], []),
+    "flash-memory": ("Flash memory", "electronics",
+        ["flash memory", "spi flash", "nor flash", "nand flash", "eeprom"], ["flashrom"]),
+    "jtag-swd": ("JTAG and SWD", "electronics",
+        ["jtag", "swd", "swclk", "swdio", "boundary scan"], ["OpenOCD"]),
+    "logic-analyzer": ("Logic analysis", "electronics",
+        ["logic analyzer", "saleae", "sigrok", "pulseview", "protocol decode"], ["sigrok"]),
+    "firmware-extraction": ("Firmware extraction", "electronics",
+        ["firmware extraction", "dump firmware", "flash dump", "read flash", "u boot"],
+        ["binwalk", "flashrom"]),
+    "fpga": ("FPGA", "electronics",
+        ["fpga", "synthesis", "place and route", "timing closure"], ["Yosys", "nextpnr"]),
+    "digital-hardware": ("Digital hardware", "electronics",
+        ["digital hardware", "asic", "rtl", "testbench"], ["Verilator"]),
+    "verilog": ("Verilog", "electronics",
+        ["verilog"], ["Verilator"]),
+    "systemverilog": ("SystemVerilog", "electronics",
+        ["systemverilog"], ["Verilator"]),
+    "vhdl": ("VHDL", "electronics",
+        ["vhdl"], ["GHDL"]),
+    "timing-analysis": ("Timing analysis", "electronics",
+        ["timing analysis", "setup time", "hold time", "clock domain crossing", "static timing"],
+        ["OpenSTA"]),
+    "logic-synthesis": ("Logic synthesis", "electronics",
+        ["synthesis", "yosys", "logic synthesis"], ["Yosys"]),
+    "hardware-verification": ("Hardware verification", "electronics",
+        ["hardware verification", "uvm", "assertion", "functional coverage", "formal property"],
+        ["Verilator"]),
+    "bus-interfaces": ("Bus interfaces", "electronics",
+        ["axi", "amba", "wishbone", "pcie", "bus interface"], ["simulator"]),
+
+    # embedded systems
+    "microcontroller": ("Microcontrollers", "embedded",
+        ["microcontroller", "mcu", "cortex m", "esp32", "stm32", "rp2040", "avr"], ["datasheet"]),
+    "embedded-c": ("Embedded C", "embedded",
+        ["embedded c", "bare metal", "register access", "volatile", "interrupt handler"],
+        ["arm-none-eabi-gcc"]),
+    "embedded-rust": ("Embedded Rust", "embedded",
+        ["embedded rust", "no std", "embassy", "cortex m rt"], ["cargo"]),
+    "rtos": ("RTOS", "embedded",
+        ["rtos", "freertos", "zephyr", "task scheduling", "priority inversion"], ["FreeRTOS", "Zephyr"]),
+    "bootloader": ("Bootloaders", "embedded",
+        ["bootloader", "boot sequence", "u boot", "mcuboot", "dfu"], ["OpenOCD"]),
+    "firmware-development": ("Firmware development", "embedded",
+        ["firmware development", "firmware", "flash the device", "peripheral driver"], ["OpenOCD"]),
+    "peripheral-drivers": ("Peripheral drivers", "embedded",
+        ["peripheral driver", "gpio", "adc", "dac", "timer", "pwm driver"], ["logic analyzer"]),
+    "dma": ("DMA", "embedded",
+        ["dma", "direct memory access", "descriptor"], []),
+    "interrupts": ("Interrupts", "embedded",
+        ["interrupt", "isr", "nvic"], ["debugger"]),
+    "power-management": ("Power management", "embedded",
+        ["low power", "sleep mode", "deep sleep", "battery life", "power budget"], ["power profiler"]),
+    "device-tree": ("Device trees", "embedded",
+        ["device tree", "dts", "overlay", "dtb"], ["dtc"]),
+    "embedded-debugging": ("Embedded debugging", "embedded",
+        ["swd", "jtag debug", "openocd", "gdb server", "breakpoint", "trace"], ["OpenOCD", "gdb"]),
+    "can-bus": ("CAN and LIN", "embedded",
+        ["can bus", "can fd", "lin bus", "obd", "socketcan"], ["candump"]),
+    "ble": ("Bluetooth Low Energy", "embedded",
+        ["ble", "bluetooth low energy", "gatt"], ["nRF Connect"]),
+    "bluetooth-classic": ("Bluetooth Classic", "embedded",
+        ["bluetooth classic", "a2dp", "rfcomm"], []),
+    "wifi": ("Wi-Fi", "embedded",
+        ["wi fi", "wifi", "wpa", "802.11"], ["Wireshark"]),
+    "nfc-rfid": ("NFC and RFID", "embedded",
+        ["nfc", "rfid", "mifare", "ntag"], ["Proxmark"]),
+    "zigbee-thread": ("Zigbee and Thread", "embedded",
+        ["zigbee", "thread", "matter", "802.15.4"], ["sniffer"]),
+    "lorawan": ("LoRaWAN", "embedded",
+        ["lorawan", "lora"], ["gateway"]),
+    "rf-design": ("RF design", "electronics",
+        ["rf design", "antenna", "impedance matching", "link budget", "sdr", "radio link"], ["SDR"]),
+    "usb": ("USB", "embedded",
+        ["usb", "hid", "cdc", "dfu"], ["usbmon"]),
+    "uart": ("UART", "embedded",
+        ["uart", "serial console", "baud", "tty"], ["picocom"]),
+    "spi": ("SPI", "embedded",
+        ["spi", "miso", "mosi", "sck"], ["logic analyzer"]),
+    "i2c": ("I2C", "embedded",
+        ["i2c", "iic", "sda", "scl"], ["logic analyzer"]),
+    "ethernet": ("Ethernet", "embedded",
+        ["ethernet", "phy", "mdio"], ["Wireshark"]),
+
+    # hardware reverse engineering and mobile hardware
+    "pcb-recon": ("PCB reconnaissance", "hardware",
+        ["pcb reconnaissance", "board inspection", "visual inspection", "board photo"], ["microscope"]),
+    "signal-tracing": ("Signal tracing", "hardware",
+        ["signal tracing", "trace the signal", "test point", "continuity"], ["multimeter"]),
+    "pin-mapping": ("Pin mapping", "hardware",
+        ["pin mapping", "header pinout", "connector pinout"], []),
+    "bus-identification": ("Bus identification", "hardware",
+        ["bus identification", "identify the bus", "logic capture"], ["logic analyzer"]),
+    "boot-sequence": ("Boot sequence analysis", "hardware",
+        ["boot sequence", "boot log", "serial console"], ["UART"]),
+    "protocol-reconstruction": ("Protocol reconstruction", "hardware",
+        ["protocol reconstruction", "reverse engineer protocol", "frame format", "checksum"],
+        ["logic analyzer"]),
+    "hardware-documentation": ("Hardware documentation", "hardware",
+        ["hardware documentation", "teardown", "block diagram", "board map"], ["Markdown"]),
+    "compatibility-engineering": ("Compatibility engineering", "hardware",
+        ["reproduction", "compatible replacement", "clone", "pin compatible"], []),
+    "mobile-hardware": ("Mobile hardware", "hardware",
+        ["android", "iphone", "smartphone", "mobile device", "qualcomm", "mediatek", "emmc", "ufs"],
+        ["ADB"]),
+    "android-platform": ("Android platform", "hardware",
+        ["android boot", "adb", "fastboot", "aosp", "bootloader unlock"], ["ADB", "fastboot"]),
+    "secure-boot": ("Secure boot", "hardware",
+        ["secure boot", "verified boot", "dm verity", "attestation", "signature check"], []),
+    "mobile-storage": ("Mobile storage", "hardware",
+        ["emmc", "ufs", "nand", "mobile storage"], ["flashrom"]),
+    "apple-hardware": ("Apple hardware", "hardware",
+        ["iphone", "apple silicon", "ipad", "a series", "m series"], ["boardview"]),
+    "device-diagnostics": ("Device diagnostics", "hardware",
+        ["device diagnostics", "dfu mode", "recovery mode", "test point"], []),
+
+    # computer use and GUI automation
+    "interface-selection": ("Interface selection", "computer-use",
+        ["direct api", "cli first", "browser automation", "gui automation", "accessibility api",
+         "choose the interface"], []),
+    "gui-automation": ("GUI automation", "computer-use",
+        ["gui automation", "click", "type into", "mouse", "keyboard", "pyautogui", "autohotkey"],
+        ["PyAutoGUI"]),
+    "visual-inspection": ("Visual inspection", "computer-use",
+        ["screenshot", "screen capture", "ocr", "image recognition"], ["Tesseract"]),
+    "ui-element-id": ("UI element identification", "computer-use",
+        ["ui element", "accessibility tree", "locator", "aria", "xpath"], ["Playwright"]),
+    "browser-automation": ("Browser automation", "computer-use",
+        ["playwright", "selenium", "puppeteer", "chrome devtools protocol", "cdp"], ["Playwright"]),
+    "form-interaction": ("Form interaction", "computer-use",
+        ["fill the form", "file dialog", "submit the form", "dialog"], ["Playwright"]),
+    "window-management": ("Window management", "computer-use",
+        ["window management", "focus the window", "multi monitor", "workspace"], ["wmctrl"]),
+    "remote-desktop": ("Remote desktop", "computer-use",
+        ["remote desktop", "rdp", "vnc"], ["VNC"]),
+    "state-verification": ("State verification", "computer-use",
+        ["verify the state", "confirm the result", "screenshot after", "check the ui"], []),
+    "error-recovery": ("Error recovery", "computer-use",
+        ["unexpected dialog", "recover from", "popup", "retry the step"], []),
+    "workflow-execution": ("Workflow execution", "computer-use",
+        ["multi step", "workflow execution", "automation run", "run the workflow"], []),
 }
 
 # Domain metadata. `caps` is the spine the orchestrator weighs when a domain is detected; `verify` and `safety`
@@ -574,12 +990,13 @@ DOMAINS = {
         "network-security", "cloud-security", "application-security", "secure-sdlc", "threat-hunting", "siem",
         "yara-sigma", "network-protocol-analysis", "identity-security", "container-security", "linux-security",
         "cryptography", "security-architecture", "hardening", "compliance", "risk-assessment"],
-        "keywords": ["security", "malware", "malicious", "suspicious", "executable", "binary", "vulnerab",
-                     "exploit", "cve", "reverse engineering", "pentest", "penetration test", "red team", "threat",
-                     "forensic", "incident", "breach", "detection", "yara", "sigma", "siem", "phishing",
-                     "osint", "recon", "payload", "shellcode", "firmware", "appsec", "application security",
-                     "owasp", "secure sdlc", "active directory", "entra", "identity", "container security",
-                     "cryptography", "encryption", "hardening", "compliance", "risk assessment"],
+        "keywords": ["security", "cybersecurity", "malware", "malicious", "suspicious", "executable", "binary",
+                     "vulnerab", "exploit", "cve", "reverse engineer", "reverse engineering", "pentest",
+                     "penetration test", "red team", "threat", "forensic", "incident", "breach", "detection",
+                     "yara", "sigma", "siem", "phishing", "osint", "recon", "payload", "shellcode", "firmware",
+                     "appsec", "application security", "owasp", "secure sdlc", "active directory", "entra",
+                     "identity", "container security", "cryptography", "encryption", "hardening", "compliance",
+                     "risk assessment"],
         "verify": ["confirm the authorization and scope", "hash the artifact and record provenance",
                    "run dynamic analysis only in an isolated, snapshotted sandbox", "keep an evidence log",
                    "reproduce each finding from the artifact", "get a second opinion before a high-impact claim"],
@@ -671,6 +1088,73 @@ DOMAINS = {
                      "multiplayer"],
         "verify": ["playtest the change", "check the frame budget", "check input and state"],
         "safety": ["use licensed assets"]},
+    "systems": {"label": "Systems engineering", "caps": [
+        "systems-engineering", "requirements-engineering", "interface-control", "failure-analysis",
+        "fault-tolerance", "systems-integration", "v-and-v", "technical-risk", "reliability",
+        "safety-critical"],
+        "keywords": ["systems engineering", "requirement allocation", "interface control", "interface definition",
+                     "failure analysis", "fault tree", "fmea", "fault tolerance", "redundancy", "systems integration",
+                     "verification and validation", "safety critical", "safety-critical", "do-178c", "iso 26262",
+                     "technical risk", "requirement decomposition"],
+        "verify": ["write the requirements trace", "review failure modes and interfaces",
+                   "run verification and validation", "record the residual risk"],
+        "safety": ["name assumptions and interfaces", "no safety claim without evidence"]},
+    "low-level": {"label": "Low-level systems", "caps": [
+        "memory-management", "c-programming", "cpp-programming", "rust-programming", "assembly-language", "abi",
+        "compiler-toolchain", "linker-loader", "syscalls", "kernel-development", "allocators", "cpu-architecture",
+        "simd", "gpu-programming", "debugging", "performance-engineering"],
+        "keywords": ["low level", "c language", "c++", "cpp", "rust", "assembly", "kernel", "syscall", "abi",
+                     "linker", "compiler", "allocator", "memory layout", "bare metal", "simd", "cuda", "ebpf",
+                     "calling convention", "pointer arithmetic"],
+        "verify": ["compile with warnings as errors", "run under a sanitizer or debugger",
+                   "check the ABI and memory layout", "reproduce with a minimal case"],
+        "safety": ["no undefined behavior left unexamined", "test kernel code only in a VM"]},
+    "electronics": {"label": "Electronics engineering", "caps": [
+        "circuit-analysis", "analog-electronics", "digital-electronics", "power-electronics", "signal-integrity",
+        "pcb-design", "schematic-design", "component-selection", "circuit-simulation", "datasheet-analysis",
+        "electrical-measurement", "thermal-analysis", "pcb-layout", "power-distribution", "emi-emc", "drc",
+        "manufacturing", "bom", "gerber", "rf-design", "mechanical-design"],
+        "keywords": ["circuit", "pcb", "pcbs", "schematic", "solder", "soldering", "oscilloscope", "multimeter",
+                     "analog", "power supply", "voltage regulator", "datasheet", "gerber", "bom", "drc",
+                     "signal integrity", "thermal", "fpga", "verilog", "vhdl", "microsoldering", "rework"],
+        "verify": ["calculate the values and show the units", "simulate before building", "run the design rule check",
+                   "measure the built board and record the result"],
+        "safety": ["respect voltage and current limits", "no mains work without the right equipment",
+                   "use ESD precautions"]},
+    "embedded": {"label": "Embedded systems", "caps": [
+        "microcontroller", "embedded-c", "embedded-rust", "rtos", "bootloader", "firmware-development",
+        "peripheral-drivers", "dma", "interrupts", "power-management", "device-tree", "embedded-debugging",
+        "can-bus", "ble", "wifi", "nfc-rfid", "zigbee-thread", "lorawan", "usb", "uart", "spi", "i2c",
+        "ethernet", "testing"],
+        "keywords": ["firmware", "microcontroller", "embedded", "rtos", "freertos", "zephyr", "esp32", "stm32",
+                     "rp2040", "avr", "arduino", "jtag", "swd", "i2c", "spi", "uart", "can bus", "ble",
+                     "logic analyzer", "bootloader", "device tree", "peripheral", "handheld", "portable device"],
+        "verify": ["compile for the target", "test on hardware or a faithful simulator",
+                   "read the bus with a logic analyzer", "measure the power draw"],
+        "safety": ["no flashing a device you cannot recover", "keep a known-good image"]},
+    "hardware": {"label": "Hardware reverse engineering", "caps": [
+        "pcb-recon", "signal-tracing", "pin-mapping", "bus-identification", "boot-sequence", "protocol-reconstruction",
+        "hardware-documentation", "compatibility-engineering", "mobile-hardware", "device-diagnostics",
+        "firmware-extraction", "flash-memory", "jtag-swd", "logic-analyzer", "component-id", "pinout-analysis",
+        "board-tracing"],
+        "keywords": ["hardware", "board", "pcb", "chip", "component", "pinout", "flash dump", "teardown",
+                     "logic analyzer", "oscilloscope", "jtag", "mobile", "android", "iphone", "qualcomm",
+                     "mediatek", "emmc", "ufs", "bootloader", "device tree", "firmware extraction", "iot",
+                     "embedded device", "network device", "reverse engineer", "protocol"],
+        "verify": ["photograph and annotate the board", "confirm each net with continuity",
+                   "capture the bus and decode it", "hash the firmware dump", "reproduce the behavior"],
+        "safety": ["do not assume secure boot is bypassable", "power off before soldering",
+                   "preserve the original dump"]},
+    "computer-use": {"label": "Computer use and GUI automation", "caps": [
+        "interface-selection", "gui-automation", "visual-inspection", "ui-element-id", "browser-automation",
+        "form-interaction", "window-management", "remote-desktop", "state-verification", "error-recovery",
+        "workflow-execution", "scripting"],
+        "keywords": ["computer use", "gui", "screenshot", "browser automation", "playwright", "selenium", "click",
+                     "type into", "desktop", "window", "ui automation", "accessibility tree", "ocr", "fill the form"],
+        "verify": ["take a screenshot before and after", "read the application state back",
+                   "confirm the file or record changed", "recover from an unexpected dialog"],
+        "safety": ["ask before a destructive or externally visible action",
+                   "never claim a GUI action succeeded without observing the result"]},
 }
 
 # Intent and deliverable vocabularies. Each adds capabilities at a lower weight than a direct capability match.
@@ -679,7 +1163,7 @@ INTENTS = {
               ["implementation", "testing", "code-review", "software-architecture"]),
     "investigate": ("Investigate or assess", r"\b(investigate|analyse|analyze|assess|examine|inspect|determine whether|find out|triage)\b",
                     ["research", "evidence-handling", "root-cause", "technical-reporting"]),
-    "debug": ("Debug and fix", r"\b(debug|reproduce|troubleshoot|root cause|bug|crash|regression|broken|fails?|error|stack trace)\b|\bfix\b(?=[^.]{0,60}\b(bug|issue|crash|failure|regression|test|error)\b)",
+    "debug": ("Debug and fix", r"\b(debug|troubleshoot|root cause|bug|crash|regression|broken|fails?|error|stack trace)\b|\breproduce (the |this |it\b|a )?(bug|issue|crash|failure|problem)\b|\bfix\b(?=[^.]{0,60}\b(bug|issue|crash|failure|regression|test|error)\b)",
               ["debugging", "root-cause", "testing", "regression-testing"]),
     "review": ("Review or critique", r"\b(review|critique|audit|pull request|diff|merge request)\b",
                ["code-review", "testing", "security-review", "technical-writing"]),
@@ -760,8 +1244,10 @@ SCENARIOS = {
                  r"\b(executable|binary|file|sample|program|process|dll)\b.*\b(malware|malicious|suspicious)\b|"
                  r"\bis (this|it) malicious\b|\bmalware analysis\b",
         "caps": ["malware-analysis", "static-analysis", "dynamic-analysis", "reverse-engineering",
-                 "windows-internals", "threat-intelligence", "detection-engineering", "ioc-extraction",
-                 "evidence-handling", "sandboxing", "technical-reporting"],
+                 "windows-internals", "pe-analysis", "disassembly", "decompilation", "behavioral-analysis",
+                 "persistence-analysis", "yara-rules", "malware-classification", "threat-intelligence",
+                 "detection-engineering", "ioc-extraction", "evidence-handling", "sandboxing",
+                 "technical-reporting"],
         "profiles": ["malware-reverse-engineer", "technical-writer"],
         "verify": ["hash the sample and record where it came from", "triage static artifacts before any run",
                    "run dynamic analysis only in an isolated sandbox with no host network",
@@ -770,7 +1256,8 @@ SCENARIOS = {
     "vulnerability-research": {"label": "Vulnerability research", "deliverable": "report",
         "match": r"\b(vulnerab|cve|fuzz|bug bounty|0 day|patch diff|exploit)\b",
         "caps": ["vulnerability-research", "reverse-engineering", "static-analysis", "exploit-development",
-                 "evidence-handling", "technical-reporting"],
+                 "cve-research", "patch-analysis", "exploit-validation", "memory-corruption", "evidence-handling",
+                 "technical-reporting"],
         "profiles": ["senior-security-researcher", "technical-writer"],
         "verify": ["reproduce the bug from the artifact", "record versions and addresses",
                    "prove impact, not just a crash"],
@@ -779,7 +1266,9 @@ SCENARIOS = {
         "core": ["penetration-testing", "recon", "vulnerability-research", "exploit-development"],
         "match": r"\b(pentest|penetration test|red team|engagement|rules of engagement|scope wall)\b",
         "caps": ["penetration-testing", "recon", "vulnerability-research", "exploit-development", "opsec",
-                 "authorization-scope", "evidence-handling", "technical-reporting"],
+                 "web-app-testing", "api-pentest", "network-pentest", "ad-assessment", "cloud-assessment",
+                 "privilege-escalation", "exploit-validation", "post-exploitation", "authorization-scope",
+                 "evidence-handling", "technical-reporting"],
         "profiles": ["penetration-tester", "technical-writer"],
         "verify": ["confirm written authorization and scope first", "keep a timestamped evidence log",
                    "reproduce each finding", "write remediation steps"],
@@ -788,7 +1277,8 @@ SCENARIOS = {
         "core": ["incident-response", "forensics", "evidence-handling"],
         "match": r"\b(incident|breach|compromis|intrusion|ransomware|containment)\b",
         "caps": ["incident-response", "forensics", "threat-intelligence", "detection-engineering",
-                 "evidence-handling", "technical-reporting"],
+                 "memory-forensics", "persistence-analysis", "log-analysis", "edr", "evidence-handling",
+                 "technical-reporting"],
         "profiles": ["incident-response-specialist", "technical-writer"],
         "verify": ["build a timeline from evidence", "preserve volatile data before changing anything",
                    "confirm containment", "write the postmortem"],
@@ -796,7 +1286,8 @@ SCENARIOS = {
     "detection-engineering": {"label": "Detection engineering",
         "core": ["detection-engineering", "threat-intelligence"],
         "match": r"\b(detection rule|sigma|yara rule|siem|alert rule|false positive)\b",
-        "caps": ["detection-engineering", "threat-intelligence", "evidence-handling", "testing", "documentation"],
+        "caps": ["detection-engineering", "threat-intelligence", "yara-rules", "log-analysis", "siem",
+                 "evidence-handling", "testing", "documentation"],
         "profiles": ["detection-engineer"],
         "verify": ["test the rule against true positives and benign noise", "record the data source and logic",
                    "set a measurable false-positive bar"],
@@ -804,7 +1295,8 @@ SCENARIOS = {
     "secure-code-review": {"label": "Secure code review", "deliverable": "report",
         "core": ["security-review", "threat-modeling", "code-review"],
         "match": r"\b(security review|secure code|threat model|injection|xss|csrf|authz|authorization bug)\b",
-        "caps": ["security-review", "threat-modeling", "code-review", "testing", "technical-reporting"],
+        "caps": ["security-review", "threat-modeling", "code-review", "injection", "xss", "authentication",
+                 "access-control", "deserialization", "testing", "technical-reporting"],
         "profiles": ["senior-security-researcher", "principal-software-engineer"],
         "verify": ["trace each finding to a reachable path", "test the exploit or the guard", "state residual risk"],
         "safety": ["do not test against production data"]},
@@ -812,6 +1304,8 @@ SCENARIOS = {
         "core": ["application-security", "secure-sdlc", "security-review"],
         "match": r"\b(appsec|application security|owasp|secure sdlc|sast|dast|supply chain security)\b",
         "caps": ["application-security", "secure-sdlc", "security-review", "threat-modeling", "code-review",
+                 "api-security", "authentication", "access-control", "injection", "xss", "ssrf", "csrf",
+                 "deserialization", "secure-code-review", "dependency-security", "supply-chain-security",
                  "testing", "technical-reporting"],
         "profiles": ["senior-security-researcher", "principal-software-engineer"],
         "verify": ["map each finding to an OWASP or CWE class", "prove the path is reachable",
@@ -820,8 +1314,8 @@ SCENARIOS = {
     "threat-hunting": {"label": "Threat hunting", "deliverable": "report",
         "core": ["threat-hunting", "detection-engineering", "siem", "yara-sigma"],
         "match": r"\b(threat hunt|hunting hypothesis|siem query|edr|yara|sigma rule|suricata)\b",
-        "caps": ["threat-hunting", "detection-engineering", "siem", "yara-sigma", "threat-intelligence",
-                 "network-protocol-analysis", "technical-reporting"],
+        "caps": ["threat-hunting", "detection-engineering", "siem", "yara-sigma", "yara-rules", "log-analysis",
+                 "threat-intelligence", "network-protocol-analysis", "technical-reporting"],
         "profiles": ["detection-engineer", "senior-security-researcher"],
         "verify": ["state the hypothesis", "name the data source", "test true positives and benign noise",
                    "record the false-positive rate"],
@@ -829,8 +1323,9 @@ SCENARIOS = {
     "identity-assessment": {"label": "Identity security assessment", "deliverable": "report",
         "core": ["identity-security", "security-architecture"],
         "match": r"\b(active directory|entra id|azure ad|identity security|iam review|kerberos|ldap)\b",
-        "caps": ["identity-security", "security-architecture", "hardening", "risk-assessment",
-                 "technical-reporting"],
+        "caps": ["identity-security", "directory-services", "identity-federation", "conditional-access", "pam",
+                 "certificate-services", "m365-security", "google-workspace", "security-architecture",
+                 "hardening", "risk-assessment", "technical-reporting"],
         "profiles": ["senior-security-researcher", "penetration-tester"],
         "verify": ["map privileged paths", "check least privilege", "test one control safely",
                    "record the evidence"],
@@ -838,8 +1333,8 @@ SCENARIOS = {
     "cloud-container-security": {"label": "Cloud and container security", "deliverable": "report",
         "core": ["cloud-security", "container-security", "hardening"],
         "match": r"\b(cloud security|kubernetes security|container security|image scan|pod security|iam policy)\b",
-        "caps": ["cloud-security", "container-security", "hardening", "identity-security", "risk-assessment",
-                 "technical-reporting"],
+        "caps": ["cloud-security", "container-security", "cloud-assessment", "hardening", "identity-security",
+                 "risk-assessment", "technical-reporting"],
         "profiles": ["infrastructure-architect", "senior-security-researcher"],
         "verify": ["read the effective policy", "check the image and runtime config", "test least privilege",
                    "name the rollback"],
@@ -878,7 +1373,8 @@ SCENARIOS = {
         "safety": ["keep the change reversible"]},
     "bug-fix": {"label": "Bug fix",
         "core": ["debugging", "root-cause", "testing"],
-        "match": r"\b(debug|reproduce|bug|crash|regression|broken|fails?|error|stack trace)\b|"
+        "match": r"\b(debug|bug|crash|regression|broken|fails?|error|stack trace)\b|"
+                 r"\breproduce (the |this |it\b|a )?(bug|issue|crash|failure|problem)\b|"
                  r"\bfix\b(?=[^.]{0,60}\b(bug|issue|crash|failure|regression|test|error)\b)",
         "deliverable": "code",
         "caps": ["debugging", "root-cause", "testing", "regression-testing", "code-review"],
@@ -908,7 +1404,7 @@ SCENARIOS = {
         "match": r"\b(website|landing page|web page|site|hero|redesign|web design)\b",
         "caps": ["anti-generic-ui", "ui-ux", "visual-design", "frontend-engineering", "responsive-design",
                  "accessibility", "design-critique"],
-        "profiles": ["ui-ux-designer", "technical-writer"],
+        "profiles": ["ui-ux-designer", "product-designer", "technical-writer"],
         "verify": ["render at multiple widths", "check contrast, focus and labels", "review the screenshot cold",
                    "remove generic AI tells"],
         "safety": ["do not invent product claims or photos"]},
@@ -933,7 +1429,7 @@ SCENARIOS = {
         "core": ["workflow-automation", "scripting", "api-integration"],
         "match": r"\b(automate|automation|script|webhook|cron|scheduled job|api integration|workflow automation)\b",
         "caps": ["workflow-automation", "scripting", "api-integration", "ci-cd", "testing", "documentation"],
-        "profiles": ["infrastructure-architect", "principal-software-engineer"],
+        "profiles": ["automation-engineer", "infrastructure-architect", "principal-software-engineer"],
         "verify": ["dry-run first", "test a failure path", "check idempotency", "log the result"],
         "safety": ["no secrets in the script", "keep a rollback"]},
     "data-analysis": {"label": "Data analysis",
@@ -1003,6 +1499,153 @@ SCENARIOS = {
         "profiles": ["media-producer"],
         "verify": ["render and watch the result", "check duration and caption sync", "check resolution and brand"],
         "safety": ["use licensed assets and credit them"]},
+    "firmware-reproduction": {"label": "Firmware and protocol reproduction", "deliverable": "report",
+        "core": ["firmware-analysis", "reverse-engineering", "protocol-reconstruction", "firmware-extraction"],
+        "match": r"\b(reverse engineer|reproduce|clone|document)\b[^.]{0,80}\b(firmware|embedded|iot|device|router|board)\b|"
+                 r"\b(firmware|device|board)\b[^.]{0,80}\b(reproduce|protocol|dump|reverse engineer)\b",
+        "caps": ["firmware-analysis", "firmware-extraction", "reverse-engineering", "static-analysis",
+                 "disassembly", "decompilation", "protocol-reconstruction", "embedded-c", "logic-analyzer",
+                 "hardware-documentation", "cryptography", "research", "technical-reporting"],
+        "profiles": ["firmware-reverse-engineer", "hardware-reverse-engineer", "technical-writer"],
+        "verify": ["photograph and document the board before touching it", "hash every firmware dump",
+                   "capture the bus and decode frames before claiming a protocol",
+                   "reproduce the protocol against the original device"],
+        "safety": ["do not overwrite the only firmware copy", "power off before soldering",
+                   "authorized hardware only"]},
+    "firmware-analysis": {"label": "Firmware analysis", "deliverable": "report",
+        "core": ["firmware-analysis", "static-analysis", "reverse-engineering"],
+        "match": r"\b(analy[sz]e|inspect|triage|audit|security review)\b[^.]{0,60}\b(firmware|flash dump|u boot|busybox)\b|"
+                 r"\bfirmware image\b",
+        "caps": ["firmware-analysis", "firmware-extraction", "static-analysis", "reverse-engineering",
+                 "disassembly", "decompilation", "embedded-c", "cryptography", "yara-rules",
+                 "evidence-handling", "technical-reporting"],
+        "profiles": ["firmware-reverse-engineer", "technical-writer"],
+        "verify": ["hash the image and record the device and version", "identify the filesystem and boot path",
+                   "record tool versions and addresses", "state confidence for every claim"],
+        "safety": ["analyze a copy, never the only image", "no live device access without authorization"]},
+    "handheld-security-device": {"label": "Handheld security device build",
+        "core": ["circuit-analysis", "pcb-design", "embedded-c", "firmware-development", "power-management"],
+        "match": r"\b(build|design|make|create|develop)\b[^.]{0,80}\b(handheld|portable|cybersecurity device|"
+                 r"hacking device|pentest device|rf device|badge)\b",
+        "caps": ["circuit-analysis", "pcb-design", "pcb-layout", "embedded-c", "firmware-development",
+                 "peripheral-drivers", "power-management", "ble", "wifi", "nfc-rfid", "security-architecture",
+                 "manufacturing", "bom", "testing"],
+        "profiles": ["pcb-design-engineer", "embedded-systems-engineer", "senior-security-researcher"],
+        "verify": ["calculate the power budget and show the units", "simulate the circuit before layout",
+                   "run the design rule check", "test the firmware on the target", "measure current draw in each mode"],
+        "safety": ["respect RF power limits", "no mains work", "test only on your own devices"]},
+    "pcb-review": {"label": "PCB or schematic review", "deliverable": "report",
+        "core": ["pcb-design", "pcb-layout", "drc", "signal-integrity"],
+        "match": r"\b(review|check|audit|design|layout|route|validate)\b[^.]{0,60}\b(pcb|board layout|schematic|gerber|drc)\b|"
+                 r"\b(pcb|schematic|gerber)\b[^.]{0,60}\b(review|layout|design|drc|validate)\b",
+        "caps": ["pcb-design", "pcb-layout", "schematic-design", "drc", "signal-integrity", "power-distribution",
+                 "emi-emc", "manufacturing", "bom", "gerber"],
+        "profiles": ["pcb-design-engineer", "electronics-engineer"],
+        "verify": ["run the design rule check and read every error", "check the stackup and impedance targets",
+                   "review the power distribution and decoupling", "check the fabrication output"],
+        "safety": ["do not release a board with unresolved DRC errors"]},
+    "circuit-analysis": {"label": "Circuit analysis", "deliverable": "report",
+        "core": ["circuit-analysis", "analog-electronics", "datasheet-analysis"],
+        "match": r"\b(analy[sz]e|calculate|debug|review|design|choose)\b[^.]{0,60}\b(circuit|schematic|power supply|regulator|op amp|filter)\b|"
+                 r"\b(circuit|schematic)\b[^.]{0,60}\b(voltage|current|analysis|calculate)\b",
+        "caps": ["circuit-analysis", "analog-electronics", "digital-electronics", "power-electronics",
+                 "circuit-simulation", "datasheet-analysis", "electrical-measurement", "thermal-analysis",
+                 "component-selection"],
+        "profiles": ["electronics-engineer"],
+        "verify": ["show the calculation with units", "simulate the operating point",
+                   "check the datasheet limits and derating", "measure the built circuit if available"],
+        "safety": ["respect voltage and current limits"]},
+    "board-bringup": {"label": "Board bring-up and repair", "deliverable": "report",
+        "core": ["board-repair", "power-rail-diagnostics", "electrical-measurement"],
+        "match": r"\b(bring up|bring-up|dead board|no power|short to ground|power rail|board repair|not booting|no boot|won't boot)\b",
+        "caps": ["board-repair", "power-rail-diagnostics", "electrical-measurement", "schematic-design",
+                 "microsoldering", "board-tracing", "datasheet-analysis", "component-id"],
+        "profiles": ["electronics-engineer", "hardware-reverse-engineer"],
+        "verify": ["measure every rail against the schematic", "check for a short before applying power",
+                   "record the current draw", "confirm the repair under load"],
+        "safety": ["power off before soldering", "use current limiting on first power-up"]},
+    "component-identification": {"label": "Component identification", "deliverable": "report",
+        "core": ["component-id", "datasheet-analysis", "package-id", "pinout-analysis"],
+        "match": r"\b(identify|what is|which|read the marking)\b[^.]{0,60}\b(component|chip|ic|package|marking)\b|"
+                 r"\b(marking code|package marking|pinout)\b",
+        "caps": ["component-id", "datasheet-analysis", "package-id", "pinout-analysis", "component-substitution",
+                 "board-tracing"],
+        "profiles": ["hardware-reverse-engineer", "electronics-engineer"],
+        "verify": ["confirm the package from the marking and dimensions", "match the pinout to the datasheet",
+                   "check the voltage and interface against the board"],
+        "safety": ["do not substitute a part without checking the ratings"]},
+    "firmware-extraction": {"label": "Firmware extraction", "deliverable": "report",
+        "core": ["firmware-extraction", "flash-memory", "jtag-swd", "logic-analyzer"],
+        "match": r"\b(extract|dump|read|acquire|pull)\b[^.]{0,60}\b(firmware|flash|eeprom|spi flash|nand)\b|"
+                 r"\b(jtag|swd|spi|uart)\b[^.]{0,40}\b(dump|extract|read)\b",
+        "caps": ["firmware-extraction", "flash-memory", "jtag-swd", "logic-analyzer", "hardware-documentation",
+                 "evidence-handling", "embedded-debugging"],
+        "profiles": ["firmware-reverse-engineer", "hardware-reverse-engineer"],
+        "verify": ["identify the part and voltage before connecting", "dump twice and compare hashes",
+                   "keep the original image read-only", "record the tool and wiring"],
+        "safety": ["do not overwrite the only image", "power off before soldering", "authorized hardware only"]},
+    "i2c-debug": {"label": "Embedded bus debugging", "deliverable": "report",
+        "core": ["i2c", "logic-analyzer", "embedded-debugging"],
+        "match": r"\b(i2c|iic|spi|uart|can bus|can fd)\b[^.]{0,80}\b(fail|not working|debug|no ack|timeout|error|hang)\b|"
+                 r"\b(debug|diagnose)\b[^.]{0,60}\b(i2c|spi|uart|can bus)\b",
+        "caps": ["i2c", "spi", "uart", "can-bus", "logic-analyzer", "electrical-measurement",
+                 "embedded-debugging", "peripheral-drivers"],
+        "profiles": ["embedded-systems-engineer"],
+        "verify": ["capture the bus and decode the frames", "check pull-ups, voltage and clock",
+                   "confirm the address and ACK", "test the fix on the target"],
+        "safety": ["check voltage levels before connecting a probe"]},
+    "mobile-device-research": {"label": "Mobile device research", "deliverable": "report",
+        "core": ["mobile-hardware", "android-platform", "secure-boot", "mobile-storage"],
+        "match": r"\b(android|iphone|mobile device|smartphone|qualcomm|mediatek|fastboot|adb|emmc|ufs)\b[^.]{0,80}\b(firmware|boot|dump|research|repair|root|secure boot|extract)\b|"
+                 r"\b(android|iphone)\b[^.]{0,60}\b(reverse|forensic|research|repair)\b",
+        "caps": ["mobile-hardware", "android-platform", "bootloader", "secure-boot", "mobile-storage",
+                 "firmware-extraction", "reverse-engineering", "evidence-handling"],
+        "profiles": ["mobile-hardware-researcher"],
+        "verify": ["record the model, build and secure boot state", "confirm each partition before writing",
+                   "keep a full dump and its hash", "state when an interface is locked"],
+        "safety": ["do not assume secure boot can be bypassed", "use a device you own", "no user data extraction without consent"]},
+    "fpga-design": {"label": "FPGA and digital design",
+        "core": ["fpga", "digital-hardware", "timing-analysis", "hardware-verification"],
+        "match": r"\b(fpga|verilog|vhdl|systemverilog)\b[^.]{0,80}\b(design|build|implement|synthesi[sz]e|timing|simulate|debug|testbench|rtl)\b|"
+                 r"\b(design|build|implement|synthesi[sz]e|timing|simulate|debug|testbench|rtl)\b[^.]{0,60}\b(fpga|verilog|vhdl|systemverilog)\b|"
+                 r"\btiming closure\b",
+        "caps": ["fpga", "digital-hardware", "verilog", "systemverilog", "vhdl", "timing-analysis",
+                 "logic-synthesis", "hardware-verification", "bus-interfaces", "simd"],
+        "profiles": ["fpga-engineer"],
+        "verify": ["simulate the testbench before synthesis", "run the timing analysis and read the slack",
+                   "check the pin constraints", "test on hardware if available"],
+        "safety": ["check the voltage and pinout before connecting a board"]},
+    "computer-use-task": {"label": "Computer-use workflow",
+        "core": ["interface-selection", "gui-automation", "state-verification", "workflow-execution"],
+        "match": r"\b(click|type into|fill (in|out)|navigate|screenshot|gui automation|computer use|ui automation|desktop app|open the app)\b[^.]{0,80}\b(app|application|window|dialog|form|button|browser|desktop)\b|"
+                 r"\b(automate|operate|drive)\b[^.]{0,60}\b(gui|desktop ui|desktop app|desktop application|browser|application window|form|dialog|window)\b",
+        "caps": ["interface-selection", "gui-automation", "visual-inspection", "ui-element-id",
+                 "browser-automation", "form-interaction", "state-verification", "error-recovery",
+                 "workflow-execution", "scripting"],
+        "profiles": ["computer-use-operator"],
+        "verify": ["prefer an API or CLI when one exists", "take a screenshot before and after each step",
+                   "read the application state back", "confirm the changed record or file"],
+        "safety": ["ask before a destructive or externally visible action",
+                   "never claim a GUI action succeeded without observing the result"]},
+    "os-kernel": {"label": "Kernel and low-level systems",
+        "core": ["kernel-development", "syscalls", "c-programming", "debugging"],
+        "match": r"\b(kernel module|kernel driver|syscall|system call|ebpf|ioctl|bootloader)\b[^.]{0,80}\b(debug|write|develop|analy[sz]e|fix|implement|trace)\b|"
+                 r"\b(debug|write|develop|analy[sz]e|fix|implement)\b[^.]{0,60}\b(kernel module|kernel driver|syscall|ebpf|ioctl)\b",
+        "caps": ["kernel-development", "syscalls", "c-programming", "debugging", "memory-management",
+                 "assembly-language", "linker-loader", "performance-engineering"],
+        "profiles": ["low-level-engineer", "systems-engineer"],
+        "verify": ["build with warnings as errors", "run in a VM or disposable machine", "check the ABI and layout",
+                   "test the failure path"],
+        "safety": ["never test kernel code on the host", "keep a recovery path"]},
+    "soc-investigation": {"label": "SOC alert investigation", "deliverable": "report",
+        "core": ["soc-operations", "log-analysis", "siem"],
+        "match": r"\b(soc|alert triage|siem alert|tier 1|suspicious login|log investigation)\b",
+        "caps": ["soc-operations", "log-analysis", "siem", "detection-engineering", "threat-intelligence",
+                 "incident-response", "evidence-handling", "technical-reporting"],
+        "profiles": ["soc-analyst", "technical-writer"],
+        "verify": ["build the timeline from raw logs", "check the identity and host context",
+                   "separate true positive from benign noise", "record the query and its result"],
+        "safety": ["read-only queries unless authorized", "preserve the original logs"]},
 }
 
 # A specific deliverable outranks a broad operating context. When a priority 3 scenario matches, priority 1 and 2
@@ -1012,8 +1655,23 @@ SCENARIO_PRIORITY = {
     "dashboard-build": 3, "page-build": 3, "design-system-build": 3, "accessibility-audit": 3,
     "data-analysis": 3, "ml-model": 3, "research-report": 3, "test-suite": 3, "code-review": 3,
     "bug-fix": 3, "performance-investigation": 3, "feature-build": 3, "video-production": 3, "copy-edit": 3,
+    "firmware-reproduction": 3, "firmware-analysis": 3, "handheld-security-device": 3, "pcb-review": 3,
+    "circuit-analysis": 2, "board-bringup": 3, "component-identification": 3, "firmware-extraction": 3,
+    "i2c-debug": 3, "mobile-device-research": 3, "fpga-design": 3, "computer-use-task": 3, "os-kernel": 3,
+    "soc-investigation": 3,
     "detection-engineering": 2, "secure-code-review": 2, "architecture-review": 2, "production-service": 2,
-    "infrastructure-deploy": 2,
+    "infrastructure-deploy": 2, "appsec-review": 2, "threat-hunting": 2, "identity-assessment": 2,
+    "cloud-container-security": 2, "cryptography-review": 2,
+}
+
+SCENARIO_DROP = {
+    "fpga-design": {"video-production"},
+    "firmware-reproduction": {"bug-fix"},
+    "firmware-analysis": {"bug-fix"},
+    "firmware-extraction": {"bug-fix"},
+}
+PROFILE_DROP_BY_SCENARIO = {
+    "fpga-design": {"media-producer"},
 }
 
 # Deliverables nominate profiles directly. This is the strongest precision signal after a scenario.
@@ -1030,7 +1688,8 @@ DELIVERABLE_PROFILES = {
     "dashboard": ["ui-ux-designer", "data-scientist"], "design": ["ui-ux-designer", "product-designer"],
     "test-suite": ["qa-verification-engineer"], "model": ["ml-engineer"],
     "presentation": ["technical-writer"], "plan": ["principal-software-engineer", "product-designer"],
-    "automation": ["infrastructure-architect", "principal-software-engineer"], "video": ["media-producer"],
+    "automation": ["automation-engineer", "infrastructure-architect", "principal-software-engineer"],
+    "video": ["media-producer"],
 }
 
 # Expert profiles are templates, not personas. Each is a set of domains and capabilities that the orchestrator
@@ -1057,24 +1716,29 @@ PROFILE_TEMPLATES = {
     "malware-reverse-engineer": {"label": "Malware Reverse Engineer",
         "domains": ["security"],
         "caps": ["malware-analysis", "static-analysis", "dynamic-analysis", "reverse-engineering",
-                 "windows-internals", "threat-intelligence", "ioc-extraction", "technical-reporting"],
+                 "windows-internals", "pe-analysis", "disassembly", "decompilation", "behavioral-analysis",
+                 "persistence-analysis", "yara-rules", "malware-classification", "threat-intelligence",
+                 "ioc-extraction", "technical-reporting"],
         "intents": ["investigate", "secure"],
         "summary": "Triage a sample statically and dynamically, then report a verdict."},
     "penetration-tester": {"label": "Penetration Tester",
         "domains": ["security", "infrastructure"],
         "caps": ["penetration-testing", "recon", "vulnerability-research", "exploit-development", "opsec",
-                 "authorization-scope", "evidence-handling", "technical-reporting"],
+                 "web-app-testing", "api-pentest", "network-pentest", "ad-assessment", "cloud-assessment",
+                 "privilege-escalation", "exploit-validation", "authorization-scope", "evidence-handling",
+                 "technical-reporting"],
         "intents": ["investigate", "secure"],
         "summary": "Run an authorized engagement from recon to a proven impact."},
     "detection-engineer": {"label": "Detection Engineer",
         "domains": ["security", "data"],
-        "caps": ["detection-engineering", "threat-intelligence", "observability", "testing", "documentation"],
+        "caps": ["detection-engineering", "threat-intelligence", "yara-rules", "log-analysis", "siem",
+                 "observability", "testing", "documentation"],
         "intents": ["operate", "secure"],
         "summary": "Turn behavior into a tested detection with a known false-positive rate."},
     "incident-response-specialist": {"label": "Incident Response Specialist",
         "domains": ["security", "infrastructure", "quality"],
-        "caps": ["incident-response", "forensics", "threat-intelligence", "evidence-handling", "containment",
-                 "technical-reporting"],
+        "caps": ["incident-response", "forensics", "memory-forensics", "threat-intelligence", "evidence-handling",
+                 "containment", "log-analysis", "edr", "technical-reporting"],
         "intents": ["operate", "investigate"],
         "summary": "Contain an incident, preserve evidence and write the timeline."},
     "infrastructure-architect": {"label": "Infrastructure Architect",
@@ -1136,26 +1800,129 @@ PROFILE_TEMPLATES = {
     "qa-verification-engineer": {"label": "QA and Verification Engineer",
         "domains": ["quality", "software"],
         "caps": ["qa", "test-planning", "acceptance-testing", "regression-testing", "verification",
-                 "release-readiness", "technical-writing"],
+                 "release-readiness", "bdd", "technical-writing"],
         "intents": ["test", "review"],
         "summary": "Prove the behavior with tests and a release checklist."},
+    "automation-engineer": {"label": "Automation Engineer",
+        "domains": ["automation", "infrastructure", "quality"],
+        "caps": ["workflow-automation", "scripting", "api-integration", "ci-cd", "testing", "documentation",
+                 "observability"],
+        "intents": ["build", "operate", "test"],
+        "summary": "Automate a repeated job with a dry run, a failure path and a logged result."},
+    "embedded-systems-engineer": {"label": "Embedded Systems Engineer",
+        "domains": ["embedded", "software", "quality"],
+        "caps": ["firmware-development", "embedded-c", "peripheral-drivers", "interrupts", "dma", "rtos",
+                 "power-management", "embedded-debugging", "i2c", "spi", "uart", "testing"],
+        "intents": ["build", "debug"],
+        "summary": "Write and debug firmware on the target, with the bus and the power draw measured."},
+    "firmware-reverse-engineer": {"label": "Firmware Reverse Engineer",
+        "domains": ["hardware", "embedded", "security", "research"],
+        "caps": ["firmware-analysis", "firmware-extraction", "reverse-engineering", "static-analysis",
+                 "disassembly", "decompilation", "protocol-reconstruction", "embedded-c", "hardware-documentation",
+                 "technical-reporting"],
+        "intents": ["investigate", "secure"],
+        "summary": "Recover a firmware image, explain its boot path and reproduce its protocols."},
+    "hardware-reverse-engineer": {"label": "Hardware Reverse Engineer",
+        "domains": ["hardware", "electronics", "embedded"],
+        "caps": ["pcb-recon", "signal-tracing", "component-id", "pinout-analysis", "board-tracing",
+                 "bus-identification", "logic-analyzer", "firmware-extraction", "protocol-reconstruction",
+                 "hardware-documentation"],
+        "intents": ["investigate", "build"],
+        "summary": "Move from an unknown board to a documented component, net and interface map."},
+    "pcb-design-engineer": {"label": "PCB Design Engineer",
+        "domains": ["electronics", "systems"],
+        "caps": ["pcb-design", "pcb-layout", "schematic-design", "signal-integrity", "power-distribution",
+                 "emi-emc", "drc", "manufacturing", "bom", "gerber"],
+        "intents": ["build", "review"],
+        "summary": "Design and release a board that passes DRC, power and fabrication review."},
+    "electronics-engineer": {"label": "Electronics Engineer",
+        "domains": ["electronics", "systems"],
+        "caps": ["circuit-analysis", "analog-electronics", "digital-electronics", "power-electronics",
+                 "circuit-simulation", "datasheet-analysis", "electrical-measurement", "thermal-analysis",
+                 "troubleshooting"],
+        "intents": ["build", "debug", "review"],
+        "summary": "Analyze, simulate and measure a circuit against its datasheet limits."},
+    "fpga-engineer": {"label": "FPGA Engineer",
+        "domains": ["electronics", "low-level"],
+        "caps": ["fpga", "digital-hardware", "verilog", "systemverilog", "vhdl", "timing-analysis",
+                 "logic-synthesis", "hardware-verification", "bus-interfaces"],
+        "intents": ["build", "test"],
+        "summary": "Write RTL, prove it in simulation and close timing before hardware."},
+    "mobile-hardware-researcher": {"label": "Mobile Hardware Researcher",
+        "domains": ["hardware", "security", "research"],
+        "caps": ["mobile-hardware", "android-platform", "bootloader", "secure-boot", "mobile-storage",
+                 "firmware-extraction", "reverse-engineering", "evidence-handling"],
+        "intents": ["investigate", "secure"],
+        "summary": "Document a phone platform, its boot chain and what its storage really exposes."},
+    "computer-use-operator": {"label": "Computer-use Operator",
+        "domains": ["computer-use", "automation", "quality"],
+        "caps": ["interface-selection", "gui-automation", "visual-inspection", "ui-element-id",
+                 "browser-automation", "form-interaction", "state-verification", "error-recovery",
+                 "workflow-execution"],
+        "intents": ["build", "operate", "test"],
+        "summary": "Operate an application through the most reliable interface and verify every state change."},
+    "systems-engineer": {"label": "Systems Engineer",
+        "domains": ["systems", "architecture", "quality"],
+        "caps": ["systems-engineering", "requirements-engineering", "interface-control", "failure-analysis",
+                 "fault-tolerance", "systems-integration", "v-and-v", "technical-risk"],
+        "intents": ["plan", "review", "test"],
+        "summary": "Decompose requirements, control interfaces and prove the system with V&V."},
+    "low-level-engineer": {"label": "Low-level Systems Engineer",
+        "domains": ["low-level", "software", "performance"],
+        "caps": ["c-programming", "cpp-programming", "rust-programming", "assembly-language", "abi",
+                 "compiler-toolchain", "linker-loader", "syscalls", "kernel-development", "memory-management",
+                 "debugging"],
+        "intents": ["build", "debug", "optimize"],
+        "summary": "Work at the ABI, memory and syscall boundary without hiding undefined behavior."},
+    "appsec-engineer": {"label": "Application Security Engineer",
+        "domains": ["security", "software", "quality"],
+        "caps": ["application-security", "secure-sdlc", "api-security", "authentication", "access-control",
+                 "security-review", "secure-code-review", "threat-modeling", "code-review", "dependency-security",
+                 "supply-chain-security", "testing"],
+        "intents": ["review", "secure", "build"],
+        "summary": "Review a codebase or API against OWASP, CWE and the secure SDLC, then prove the finding."},
+    "soc-analyst": {"label": "SOC Analyst",
+        "domains": ["security", "infrastructure", "data"],
+        "caps": ["soc-operations", "log-analysis", "siem", "detection-engineering", "threat-hunting",
+                 "incident-response", "edr", "threat-intelligence", "technical-reporting"],
+        "intents": ["investigate", "operate"],
+        "summary": "Triage an alert from raw logs, separate signal from noise and record the evidence."},
+    "identity-engineer": {"label": "Identity and Access Engineer",
+        "domains": ["security", "infrastructure"],
+        "caps": ["identity-security", "directory-services", "identity-federation", "conditional-access", "pam",
+                 "certificate-services", "zero-trust", "hardening", "secrets-management", "technical-reporting"],
+        "intents": ["secure", "operate", "plan"],
+        "summary": "Design and review directory, federation and privileged access controls."},
+    "rf-engineer": {"label": "RF and Wireless Engineer",
+        "domains": ["embedded", "electronics"],
+        "caps": ["ble", "bluetooth-classic", "wifi", "nfc-rfid", "zigbee-thread", "lorawan", "rf-design",
+                 "signal-integrity", "emi-emc", "electrical-measurement"],
+        "intents": ["build", "debug", "review"],
+        "summary": "Choose, measure and debug a wireless link within its regulatory and power limits."},
 }
 
 PROFILE_PRIMARY = {
     "principal-software-engineer": ["software-architecture", "systems-design", "code-review", "testing",
-                                    "debugging", "implementation"],
-    "systems-architect": ["software-architecture", "systems-design", "distributed-systems", "reliability"],
+                                    "debugging", "implementation", "requirements-engineering",
+                                    "design-patterns"],
+    "systems-architect": ["software-architecture", "systems-design", "distributed-systems", "reliability",
+                          "systems-engineering"],
     "senior-security-researcher": ["application-security", "secure-sdlc", "vulnerability-research",
                                    "exploit-development", "reverse-engineering", "threat-hunting",
-                                   "identity-security", "cryptography", "evidence-handling", "technical-writing"],
+                                   "identity-security", "cryptography", "cve-research", "patch-analysis",
+                                   "secure-code-review", "evidence-handling", "technical-writing"],
     "malware-reverse-engineer": ["malware-analysis", "reverse-engineering", "static-analysis", "dynamic-analysis",
-                                 "windows-internals", "ioc-extraction", "technical-writing"],
+                                 "windows-internals", "pe-analysis", "disassembly", "decompilation",
+                                 "behavioral-analysis", "persistence-analysis", "ioc-extraction",
+                                 "technical-writing"],
     "penetration-tester": ["penetration-testing", "recon", "vulnerability-research", "exploit-development",
-                           "identity-security", "cloud-security", "container-security", "technical-writing"],
+                           "web-app-testing", "api-pentest", "network-pentest", "ad-assessment",
+                           "privilege-escalation", "identity-security", "cloud-security", "container-security",
+                           "technical-writing"],
     "detection-engineer": ["detection-engineering", "threat-hunting", "threat-intelligence", "siem", "yara-sigma",
-                           "network-protocol-analysis", "observability", "testing"],
-    "incident-response-specialist": ["incident-response", "forensics", "evidence-handling", "containment",
-                                     "technical-writing"],
+                           "yara-rules", "log-analysis", "network-protocol-analysis", "observability", "testing"],
+    "incident-response-specialist": ["incident-response", "forensics", "memory-forensics", "log-analysis", "edr",
+                                     "evidence-handling", "containment", "technical-writing"],
     "infrastructure-architect": ["infrastructure-as-code", "cloud-architecture", "networking", "reliability",
                                  "security-review"],
     "network-engineer": ["networking", "network-security", "linux-administration", "monitoring",
@@ -1173,6 +1940,42 @@ PROFILE_PRIMARY = {
     "qa-verification-engineer": ["qa", "test-planning", "acceptance-testing", "regression-testing", "verification",
                                  "release-readiness"],
     "media-producer": ["video-production", "video-editing", "motion-graphics", "subtitles", "audio-production"],
+    "automation-engineer": ["workflow-automation", "scripting", "api-integration", "ci-cd", "testing",
+                            "documentation", "observability"],
+    "embedded-systems-engineer": ["firmware-development", "embedded-c", "peripheral-drivers", "interrupts", "dma",
+                                  "rtos", "power-management", "embedded-debugging", "i2c", "spi", "uart"],
+    "firmware-reverse-engineer": ["firmware-analysis", "firmware-extraction", "reverse-engineering",
+                                   "static-analysis", "disassembly", "decompilation", "protocol-reconstruction",
+                                   "embedded-c", "hardware-documentation"],
+    "hardware-reverse-engineer": ["pcb-recon", "signal-tracing", "component-id", "pinout-analysis",
+                                   "board-tracing", "bus-identification", "logic-analyzer", "firmware-extraction",
+                                   "protocol-reconstruction", "hardware-documentation"],
+    "pcb-design-engineer": ["pcb-design", "pcb-layout", "schematic-design", "signal-integrity",
+                            "power-distribution", "emi-emc", "drc", "manufacturing", "bom", "gerber"],
+    "electronics-engineer": ["circuit-analysis", "analog-electronics", "digital-electronics", "power-electronics",
+                             "circuit-simulation", "datasheet-analysis", "electrical-measurement",
+                             "thermal-analysis", "troubleshooting"],
+    "fpga-engineer": ["fpga", "digital-hardware", "verilog", "systemverilog", "vhdl", "timing-analysis",
+                      "logic-synthesis", "hardware-verification", "bus-interfaces"],
+    "mobile-hardware-researcher": ["mobile-hardware", "android-platform", "bootloader", "secure-boot",
+                                   "mobile-storage", "firmware-extraction", "reverse-engineering"],
+    "computer-use-operator": ["interface-selection", "gui-automation", "visual-inspection", "ui-element-id",
+                              "browser-automation", "form-interaction", "state-verification", "error-recovery",
+                              "workflow-execution"],
+    "systems-engineer": ["systems-engineering", "requirements-engineering", "interface-control", "failure-analysis",
+                         "fault-tolerance", "systems-integration", "v-and-v", "technical-risk"],
+    "low-level-engineer": ["c-programming", "cpp-programming", "rust-programming", "assembly-language", "abi",
+                           "compiler-toolchain", "linker-loader", "syscalls", "kernel-development",
+                           "memory-management", "debugging"],
+    "appsec-engineer": ["application-security", "secure-sdlc", "api-security", "authentication", "access-control",
+                        "security-review", "secure-code-review", "threat-modeling", "code-review",
+                        "dependency-security", "supply-chain-security"],
+    "soc-analyst": ["soc-operations", "log-analysis", "siem", "detection-engineering", "threat-hunting",
+                    "incident-response", "edr", "threat-intelligence"],
+    "identity-engineer": ["identity-security", "directory-services", "identity-federation", "conditional-access",
+                          "pam", "certificate-services", "zero-trust", "hardening", "secrets-management"],
+    "rf-engineer": ["ble", "bluetooth-classic", "wifi", "nfc-rfid", "zigbee-thread", "lorawan", "rf-design",
+                    "signal-integrity", "emi-emc", "electrical-measurement"],
 }
 
 # Capability-specific verification and tools. These supplement the domain and scenario lists.
@@ -1201,7 +2004,509 @@ VERIFY_CAPS = {
     "sql": "check the query plan and the row count",
 }
 
+# Verification profiles. Each discipline is proved differently; a profile names the proof and the evidence a
+# completion claim needs. The profile only shows the entries for the domains a task actually touches.
+VERIFY_PROFILES = {
+    "software": {"label": "Software change", "proof": [
+        "run the unit and integration tests", "build the artifact", "run the linter and type checker",
+        "read the full diff against the request"], "evidence": ["test output", "build log", "diff"]},
+    "architecture": {"label": "Architecture decision", "proof": [
+        "write the decision and its trade-offs", "review failure modes", "estimate the load",
+        "name the migration and rollback"], "evidence": ["ADR", "diagram", "capacity estimate"]},
+    "frontend": {"label": "Frontend change", "proof": [
+        "render in a browser at phone and desktop widths", "check the console and network",
+        "check bundle size and accessibility"], "evidence": ["screenshots", "console log", "bundle report"]},
+    "design": {"label": "Design artifact", "proof": [
+        "render at multiple widths", "check contrast, focus order and labels", "critique against the brief"],
+        "evidence": ["screenshots", "contrast report"]},
+    "security": {"label": "Security finding", "proof": [
+        "confirm authorization and scope", "hash the artifact and record provenance",
+        "reproduce each finding from the artifact", "validate the exploit, guard or detection",
+        "state confidence and residual risk"], "evidence": ["evidence log", "hashes", "reproduction steps",
+                                                           "test or detection result"]},
+    "infrastructure": {"label": "Infrastructure change", "proof": [
+        "dry-run or plan first", "check health after the change", "know the rollback", "test a restore"],
+        "evidence": ["plan output", "health check", "rollback step"]},
+    "automation": {"label": "Automation", "proof": [
+        "dry-run first", "test a failure path", "check idempotency", "log the inputs and result"],
+        "evidence": ["dry-run output", "failure test", "log"]},
+    "data": {"label": "Data result", "proof": [
+        "recompute the headline number from the source", "check row counts and nulls",
+        "make the query reproducible"], "evidence": ["query", "row counts", "recomputed result"]},
+    "ml": {"label": "Model result", "proof": [
+        "compare against a baseline on a held-out set", "record the seed and resource use",
+        "test failure cases"], "evidence": ["metrics table", "run config", "held-out set"]},
+    "research": {"label": "Research finding", "proof": [
+        "open every cited source", "record its date and version", "separate fact, observation and hypothesis",
+        "cross-check the key claim"], "evidence": ["source list", "dated notes", "confidence statement"]},
+    "writing": {"label": "Written artifact", "proof": [
+        "check every claim against a source", "read the changed text in context", "check names, links and numbers"],
+        "evidence": ["source list", "final text"]},
+    "product": {"label": "Product decision", "proof": [
+        "write acceptance criteria", "name the user outcome", "check the metric and scope"],
+        "evidence": ["acceptance criteria", "metric"]},
+    "quality": {"label": "Verification", "proof": [
+        "watch the test fail for the right reason", "rerun in a clean environment",
+        "test behavior, not implementation"], "evidence": ["test output", "clean run"]},
+    "performance": {"label": "Performance change", "proof": [
+        "measure a baseline first", "profile before changing code", "repeat the run and explain variance",
+        "verify end to end"], "evidence": ["baseline", "profile", "repeat runs"]},
+    "media": {"label": "Media artifact", "proof": [
+        "render and watch the result", "check duration and sync", "check resolution and licences"],
+        "evidence": ["export", "sync check"]},
+    "game": {"label": "Game change", "proof": [
+        "playtest the change", "check the frame budget", "check input and state"],
+        "evidence": ["playtest notes", "frame capture"]},
+    "systems": {"label": "Systems evidence", "proof": [
+        "write the requirements trace", "review interfaces and failure modes", "run verification and validation",
+        "record residual risk"], "evidence": ["trace matrix", "ICD", "V&V result"]},
+    "low-level": {"label": "Low-level change", "proof": [
+        "compile with warnings as errors", "run under a sanitizer or debugger", "check the ABI and memory layout",
+        "reproduce with a minimal case"], "evidence": ["build log", "sanitizer output", "layout check"]},
+    "electronics": {"label": "Electronics evidence", "proof": [
+        "show the calculation with units", "simulate the operating point", "run the design rule check",
+        "measure the built circuit and record the result"], "evidence": ["schematic", "simulation output",
+                                                                     "DRC report", "measurement log"]},
+    "embedded": {"label": "Embedded evidence", "proof": [
+        "compile for the target", "test on hardware or a faithful simulator", "decode the bus capture",
+        "measure the power draw"], "evidence": ["build log", "logic capture", "serial log",
+                                                   "power measurement"]},
+    "hardware": {"label": "Hardware evidence", "proof": [
+        "annotate the board photo", "confirm each net with continuity", "decode the bus",
+        "hash the firmware dump", "reproduce the behavior"], "evidence": ["board photo", "net map",
+                                                                       "bus capture", "firmware hash"]},
+    "computer-use": {"label": "Computer-use evidence", "proof": [
+        "prefer an API or CLI over pixels", "capture before and after screenshots",
+        "read the application state back", "confirm the changed record or file"], "evidence": ["screenshots",
+                                                                                             "state dump",
+                                                                                             "changed record"]},
+}
+
 TOOL_HINTS = {cap: spec[3] for cap, spec in CAPABILITIES.items() if len(spec) > 3 and spec[3]}
+
+# The tool registry. A capability says what expertise is needed; a tool says what can actually do the work.
+# Each entry is (label, domain, capabilities, purpose, commands, risk, reaches-network, verify[, platforms]).
+# Commands are checked with shutil.which only; nothing here is executed by a profile or by `tools check`.
+TOOLS = {
+    # binary and malware analysis
+    "ghidra": ("Ghidra", "security", "static-analysis reverse-engineering disassembly decompilation malware-analysis",
+               "Disassemble and decompile binaries, GUI or headless.", "ghidra analyzeHeadless", "low", False,
+               "open the imported binary and confirm the entry point and imports"),
+    "rizin": ("Rizin", "security", "static-analysis reverse-engineering disassembly",
+              "Inspect and disassemble binaries from the command line.", "rizin rz-bin", "low", False,
+              "confirm the entry point and section layout"),
+    "radare2": ("radare2", "security", "static-analysis reverse-engineering disassembly",
+                "Inspect and disassemble binaries from the command line.", "r2 rabin2", "low", False,
+                "confirm the entry point and section layout"),
+    "ida-free": ("IDA Free", "security", "reverse-engineering decompilation disassembly",
+                 "Interactive disassembly and decompilation.", "ida64 ida", "low", False,
+                 "confirm the function boundaries and the decompiler output"),
+    "binary-ninja": ("Binary Ninja", "security", "reverse-engineering decompilation",
+                     "Disassembly with a strong decompiler and API.", "binaryninja", "low", False,
+                     "confirm the entry point and the lifted code"),
+    "gdb": ("GDB", "low-level", "debugging reverse-engineering exploit-validation syscalls",
+            "Debug a native process and inspect memory.", "gdb", "medium", False,
+            "reproduce the fault and show the registers and stack"),
+    "lldb": ("LLDB", "low-level", "debugging reverse-engineering",
+             "Debug a native process, including Apple platforms.", "lldb", "medium", False,
+             "reproduce the fault and show the registers and stack"),
+    "windbg": ("WinDbg", "security", "windows-internals debugging",
+               "Debug Windows kernels and user processes.", "windbg", "medium", False,
+               "show the crash dump analysis and the faulting frame", ("win32",)),
+    "x64dbg": ("x64dbg", "security", "windows-internals debugging reverse-engineering",
+               "Windows user-mode debugger for binaries.", "x64dbg", "medium", False,
+               "reproduce the behavior and show the call stack", ("win32",)),
+    "frida": ("Frida", "security", "dynamic-analysis api-tracing process-injection",
+              "Instrument running processes and trace API calls.", "frida", "medium", False,
+              "show the traced calls and the injected script output"),
+    "volatility3": ("Volatility 3", "security", "memory-forensics forensics malware-analysis",
+                    "Analyze a memory image for processes, modules and injected code.", "vol volatility3", "low", False,
+                    "name the image hash and the plugin that produced each finding"),
+    "capa": ("capa", "security", "malware-analysis malware-classification behavioral-analysis",
+             "Map executable capabilities to ATT&CK and malware behavior.", "capa", "low", False,
+             "record the capa version and the matched rules"),
+    "yara": ("YARA", "security", "yara-rules detection-engineering malware-classification",
+             "Scan files with YARA rules and test rule quality.", "yara", "low", False,
+             "test the rule on true positives and benign files"),
+    "sigma-cli": ("Sigma CLI", "security", "detection-engineering yara-sigma log-analysis",
+                  "Convert and validate Sigma detection rules.", "sigma sigma-cli", "low", False,
+                  "convert the rule and inspect the generated query"),
+    "sysmon": ("Sysmon", "security", "windows-internals detection-engineering log-analysis",
+               "Windows telemetry for process, network and registry behavior.", "sysmon", "medium", False,
+               "confirm the event IDs and the config that produced them", ("win32",)),
+    "wireshark": ("Wireshark", "security", "network-protocol-analysis network-security network-pentest",
+                  "Capture and decode network traffic.", "wireshark tshark", "medium", False,
+                  "name the capture file, the filter and the decoded frames"),
+    "tshark": ("tshark", "security", "network-protocol-analysis network-security",
+               "Decode packet captures from the command line.", "tshark", "medium", False,
+               "name the capture file, the filter and the decoded frames"),
+    "nmap": ("Nmap", "security", "recon network-pentest",
+             "Map hosts, ports and services on an authorized network.", "nmap", "medium", True,
+             "record the command, the scope and the raw output"),
+    "masscan": ("masscan", "security", "recon network-pentest",
+                "Fast port discovery on an authorized range.", "masscan", "medium", True,
+                "record the range, the rate and the raw output"),
+    "burp-suite": ("Burp Suite", "security", "web-app-testing api-pentest injection xss",
+                   "Intercept and test web requests and APIs.", "burpsuite", "medium", True,
+                   "reproduce each request and response pair"),
+    "zaproxy": ("ZAP", "security", "web-app-testing api-pentest",
+                "Automated and manual web application testing.", "zaproxy zap.sh", "medium", True,
+                "reproduce each alert against the request"),
+    "sqlmap": ("sqlmap", "security", "injection web-app-testing",
+               "Test an authorized endpoint for SQL injection.", "sqlmap", "high", True,
+               "reproduce the payload and the database response"),
+    "semgrep": ("Semgrep", "security", "secure-code-review application-security dependency-security",
+                "Static analysis for security and correctness patterns.", "semgrep", "low", True,
+                "show the rule id, the file and the matched line"),
+    "trivy": ("Trivy", "security", "container-security dependency-security vulnerability-management cloud-assessment",
+              "Scan images, filesystems and cloud configs for known issues.", "trivy", "low", True,
+              "record the database date and the finding ids"),
+    "prowler": ("Prowler", "security", "cloud-assessment cloud-security hardening",
+                "Assess cloud accounts against security baselines.", "prowler", "medium", True,
+                "record the account, region and check ids"),
+    "bloodhound": ("BloodHound", "security", "ad-assessment directory-services identity-security",
+                   "Map Active Directory attack paths.", "bloodhound", "medium", False,
+                   "name the collected data and the path shown"),
+    "netexec": ("NetExec", "security", "ad-assessment network-pentest directory-services",
+                "Run authorized SMB, LDAP and WinRM checks.", "nxc netexec", "high", True,
+                "record the target, protocol and raw result"),
+    "certipy": ("Certipy", "security", "certificate-services ad-assessment",
+                "Assess AD Certificate Services templates and accounts.", "certipy", "high", True,
+                "record the template, the request and the response"),
+    "openssl": ("OpenSSL", "security", "cryptography network-security",
+                "Inspect certificates, ciphers and keys.", "openssl", "low", False,
+                "show the command and the certificate or cipher output"),
+
+    # binary, firmware and hardware utilities
+    "strings": ("strings", "security", "static-analysis malware-analysis",
+                "Extract printable strings from a binary.", "strings", "low", False,
+                "record the file hash and the string offset"),
+    "file": ("file", "security", "static-analysis firmware-analysis",
+             "Identify a file's type and architecture.", "file", "low", False,
+             "record the exact output"),
+    "objdump": ("objdump", "security", "disassembly elf-analysis static-analysis",
+                "Disassemble and inspect object files.", "objdump", "low", False,
+                "record the section, address and instruction"),
+    "readelf": ("readelf", "security", "elf-analysis static-analysis",
+                "Read ELF headers, sections and symbols.", "readelf", "low", False,
+                "record the header fields that support the claim"),
+    "binwalk": ("binwalk", "electronics", "firmware-analysis firmware-extraction",
+                "Find and extract filesystems and code in a firmware image.", "binwalk", "low", False,
+                "record the image hash and the offset of each extracted part"),
+    "unblob": ("unblob", "electronics", "firmware-extraction firmware-analysis",
+               "Extract firmware images with format-aware handlers.", "unblob", "low", False,
+               "record the image hash and the extracted tree"),
+    "qemu": ("QEMU", "security", "dynamic-analysis sandboxing firmware-analysis",
+             "Emulate a foreign architecture or a full system.", "qemu-system-x86_64 qemu-system-arm", "medium", False,
+             "confirm the image boots in the emulator, not on the host"),
+    "strace": ("strace", "low-level", "api-tracing syscalls debugging",
+               "Trace system calls of a process.", "strace", "medium", False,
+               "show the syscall sequence around the failure"),
+    "ltrace": ("ltrace", "low-level", "api-tracing debugging",
+               "Trace library calls of a process.", "ltrace", "medium", False,
+               "show the library call sequence"),
+    "apktool": ("apktool", "hardware", "android-platform reverse-engineering mobile-hardware",
+                "Decode and rebuild Android APK resources.", "apktool", "low", False,
+                "record the APK hash and the decoded manifest"),
+    "jadx": ("jadx", "hardware", "android-platform decompilation reverse-engineering",
+             "Decompile Android DEX bytecode to Java.", "jadx", "low", False,
+             "record the APK hash and the class and method"),
+    "adb": ("ADB", "hardware", "android-platform mobile-hardware device-diagnostics",
+            "Talk to an authorized Android device.", "adb", "medium", False,
+            "record the device serial, the build and the command output"),
+    "fastboot": ("fastboot", "hardware", "android-platform bootloader secure-boot",
+                 "Inspect and flash an authorized Android bootloader.", "fastboot", "high", False,
+                 "record the partition, image hash and the boot state"),
+    "flashrom": ("flashrom", "electronics", "flash-memory firmware-extraction",
+                 "Read and write SPI and NOR flash chips.", "flashrom", "high", False,
+                 "dump twice and compare hashes before trusting the image"),
+    "openocd": ("OpenOCD", "embedded", "jtag-swd embedded-debugging firmware-extraction",
+                "Debug and flash MCUs through JTAG or SWD.", "openocd", "high", False,
+                "record the adapter, target and the verified flash write"),
+    "esptool": ("esptool", "embedded", "microcontroller firmware-extraction",
+                "Read and write ESP32 and ESP8266 flash.", "esptool.py esptool", "high", False,
+                "dump twice and compare hashes"),
+    "avrdude": ("avrdude", "embedded", "microcontroller firmware-extraction",
+                "Read and write AVR microcontrollers.", "avrdude", "high", False,
+                "confirm the device signature and the verified write"),
+    "stlink-tools": ("stlink-tools", "embedded", "embedded-debugging microcontroller",
+                     "Flash and inspect STM32 targets through ST-Link.", "st-info st-flash", "high", False,
+                     "confirm the target id and the verified write"),
+    "sigrok-cli": ("sigrok-cli", "electronics", "logic-analyzer bus-identification protocol-reconstruction",
+                   "Capture logic signals from the command line.", "sigrok-cli", "low", False,
+                   "record the sample rate, channel map and decoded frames"),
+    "pulseview": ("PulseView", "electronics", "logic-analyzer bus-identification",
+                  "Capture and decode logic signals in a GUI.", "pulseview", "low", False,
+                  "save the capture and name the decoded protocol"),
+    "minicom": ("minicom", "embedded", "uart boot-sequence",
+                "Open a serial console.", "minicom", "low", False,
+                "record the port, baud rate and the captured boot log"),
+    "picocom": ("picocom", "embedded", "uart boot-sequence",
+                "Open a serial console with a simple terminal.", "picocom", "low", False,
+                "record the port, baud rate and the captured boot log"),
+    "socat": ("socat", "embedded", "uart networking",
+              "Bridge serial, network and pseudo-terminal streams.", "socat", "low", False,
+              "show the exact bridge command and the bytes transferred"),
+    "dfu-util": ("dfu-util", "embedded", "usb bootloader firmware-development",
+                 "Flash a device over USB DFU.", "dfu-util", "high", False,
+                 "confirm the device id and the verified write"),
+
+    # electronics and PCB
+    "kicad": ("KiCad", "electronics", "pcb-design pcb-layout schematic-design drc gerber bom",
+              "Schematic capture, PCB layout and fabrication outputs.", "kicad kicad-cli", "low", False,
+              "run ERC and DRC and export the fabrication files"),
+    "ngspice": ("ngspice", "electronics", "circuit-simulation circuit-analysis analog-electronics",
+                "Simulate analog and mixed circuits.", "ngspice", "low", False,
+                "show the netlist, the analysis and the result"),
+    "ltspice": ("LTspice", "electronics", "circuit-simulation analog-electronics power-electronics",
+                "Simulate switching and analog circuits.", "ltspice", "low", False,
+                "show the schematic, the analysis and the result"),
+    "freecad": ("FreeCAD", "electronics", "mechanical-design manufacturing",
+                "Design an enclosure or a mechanical part.", "freecad freecadcmd", "low", False,
+                "check the dimensions against the board and the connectors"),
+    "openscad": ("OpenSCAD", "electronics", "mechanical-design manufacturing",
+                 "Parametric mechanical parts from code.", "openscad", "low", False,
+                 "render the model and check the dimensions"),
+    "openems": ("openEMS", "electronics", "emi-emc rf-design signal-integrity",
+                "Simulate electromagnetic fields and RF structures.", "openEMS", "low", False,
+                "show the geometry, the mesh and the simulated result"),
+    "gerbv": ("gerbv", "electronics", "gerber manufacturing",
+              "View and check Gerber and drill files.", "gerbv", "low", False,
+              "open every layer and check the drill alignment"),
+    "verilator": ("Verilator", "electronics", "hardware-verification digital-hardware verilog systemverilog",
+                  "Compile and simulate Verilog and SystemVerilog.", "verilator", "low", False,
+                  "run the testbench and keep the log"),
+    "yosys": ("Yosys", "electronics", "fpga logic-synthesis digital-hardware",
+              "Synthesize RTL for FPGA and ASIC flows.", "yosys", "low", False,
+              "show the synthesized cell count and the timing report"),
+    "nextpnr": ("nextpnr", "electronics", "fpga logic-synthesis",
+                "Place and route for open FPGA families.", "nextpnr-ice40 nextpnr-ecp5", "low", False,
+                "show the utilization and timing report"),
+    "ghdl": ("GHDL", "electronics", "vhdl hardware-verification digital-hardware",
+             "Compile and simulate VHDL.", "ghdl", "low", False,
+             "run the testbench and keep the log"),
+    "opensta": ("OpenSTA", "electronics", "timing-analysis fpga logic-synthesis",
+                "Static timing analysis for digital designs.", "sta", "low", False,
+                "show the clock, the path and the slack"),
+
+    # embedded toolchains
+    "arm-none-eabi-gcc": ("arm-none-eabi-gcc", "embedded", "embedded-c microcontroller firmware-development",
+                         "Cross-compile bare-metal ARM firmware.", "arm-none-eabi-gcc", "low", False,
+                         "build for the target and record the memory map"),
+    "riscv64-unknown-elf-gcc": ("riscv64-unknown-elf-gcc", "embedded", "embedded-c microcontroller",
+                               "Cross-compile bare-metal RISC-V firmware.", "riscv64-unknown-elf-gcc", "low", False,
+                               "build for the target and record the memory map"),
+    "platformio": ("PlatformIO", "embedded", "embedded-c firmware-development microcontroller",
+                   "Build and flash firmware for many boards.", "pio platformio", "medium", False,
+                   "run the build and the upload and keep the log"),
+    "arduino-cli": ("arduino-cli", "embedded", "microcontroller firmware-development embedded-c",
+                    "Build and flash Arduino boards.", "arduino-cli", "medium", False,
+                    "compile the sketch and record the board and port"),
+    "idf-py": ("ESP-IDF", "embedded", "microcontroller firmware-development wifi ble",
+               "Build and flash ESP32 firmware with ESP-IDF.", "idf.py", "medium", False,
+               "build the target and record the partition table"),
+
+    # computer use and GUI automation
+    "playwright": ("Playwright", "computer-use", "browser-automation ui-element-id form-interaction state-verification",
+                   "Drive a real browser through a stable automation API.", "playwright", "medium", True,
+                   "assert the page state after each action and keep a screenshot"),
+    "selenium": ("Selenium", "computer-use", "browser-automation ui-element-id form-interaction",
+                 "Drive a browser through WebDriver.", "selenium-manager", "medium", True,
+                 "assert the element and the resulting page state"),
+    "pyautogui": ("PyAutoGUI", "computer-use", "gui-automation visual-inspection",
+                  "Send mouse and keyboard input and read the screen.", "pyautogui", "medium", False,
+                  "capture the screen before and after and read the state back"),
+    "tesseract": ("Tesseract", "computer-use", "visual-inspection ui-element-id",
+                  "Read text from a screenshot.", "tesseract", "low", False,
+                  "compare the OCR text with the visible screen"),
+    "xdotool": ("xdotool", "computer-use", "window-management gui-automation",
+                "Find and control X11 windows.", "xdotool", "medium", False,
+                "read the window title and geometry before and after", ("linux",)),
+    "wmctrl": ("wmctrl", "computer-use", "window-management",
+               "List and focus X11 windows.", "wmctrl", "low", False,
+               "show the window list and the active window", ("linux",)),
+    "grim": ("grim", "computer-use", "visual-inspection",
+             "Capture a Wayland screen.", "grim", "low", False,
+             "confirm the screenshot timestamp and region", ("linux",)),
+    "scrot": ("scrot", "computer-use", "visual-inspection",
+              "Capture an X11 screen.", "scrot", "low", False,
+              "confirm the screenshot timestamp and region", ("linux",)),
+    "osascript": ("osascript", "computer-use", "gui-automation workflow-execution",
+                  "Automate macOS applications through AppleScript.", "osascript", "medium", False,
+                  "assert the application state after the script", ("darwin",)),
+    "powershell": ("PowerShell", "computer-use", "gui-automation workflow-execution remote-desktop",
+                   "Automate Windows applications and desktops.", "pwsh powershell", "medium", False,
+                   "assert the application state after the script"),
+    "chromium": ("Chromium", "computer-use", "browser-automation",
+                 "A real browser target for automation.", "chromium chromium-browser", "medium", True,
+                 "confirm the browser version and the page state"),
+    "firefox": ("Firefox", "computer-use", "browser-automation",
+                "A real browser target for automation.", "firefox", "medium", True,
+                "confirm the browser version and the page state"),
+
+    # network, detection and infrastructure
+    "tcpdump": ("tcpdump", "infrastructure", "network-security network-protocol-analysis troubleshooting",
+                "Capture packets for diagnosis.", "tcpdump", "medium", False,
+                "name the interface, the filter and the capture file"),
+    "dig": ("dig", "infrastructure", "networking troubleshooting",
+            "Query DNS records.", "dig", "low", True,
+            "compare the answer with the expected record"),
+    "netcat": ("netcat", "infrastructure", "networking troubleshooting",
+               "Test TCP and UDP connectivity.", "nc netcat", "medium", True,
+               "show the exact connect command and the response"),
+    "zeek": ("Zeek", "security", "network-protocol-analysis threat-hunting",
+             "Turn packet captures into structured connection logs.", "zeek", "low", False,
+             "record the capture hash and the log fields"),
+    "suricata": ("Suricata", "security", "detection-engineering network-protocol-analysis",
+                 "Run and test network detection rules.", "suricata", "medium", False,
+                 "test the rule against a capture and read the alert"),
+    "osquery": ("osquery", "security", "edr log-analysis threat-hunting",
+                "Query endpoint state with SQL.", "osqueryi", "low", False,
+                "record the query and the rows that support the finding"),
+    "kubectl": ("kubectl", "infrastructure", "container-orchestration deployment",
+                "Inspect and change a Kubernetes cluster.", "kubectl", "medium", True,
+                "read the resource back after the change"),
+    "terraform": ("Terraform", "infrastructure", "infrastructure-as-code cloud-architecture",
+                  "Plan and apply infrastructure changes.", "terraform", "high", True,
+                  "read the plan before apply and the state after"),
+    "ansible": ("Ansible", "infrastructure", "infrastructure-as-code deployment",
+                "Configure hosts from a playbook.", "ansible ansible-playbook", "high", False,
+                "run check mode first and verify the task result"),
+    "nvidia-smi": ("nvidia-smi", "ml", "gpu-operations capacity-planning",
+                   "Read GPU memory and utilization.", "nvidia-smi", "low", False,
+                   "record the memory used and the process list"),
+
+    # language and general toolchains
+    "gcc": ("GCC", "low-level", "c-programming compiler-toolchain",
+            "Compile C and C++.", "gcc", "low", False,
+            "build with warnings as errors and keep the log"),
+    "clang": ("Clang", "low-level", "c-programming cpp-programming compiler-toolchain",
+              "Compile C and C++ with a modern toolchain.", "clang", "low", False,
+              "build with warnings as errors and keep the log"),
+    "rustc": ("rustc", "low-level", "rust-programming compiler-toolchain",
+              "Compile Rust.", "rustc", "low", False,
+              "build and run the tests"),
+    "cargo": ("Cargo", "low-level", "rust-programming embedded-rust",
+              "Build, test and manage Rust projects.", "cargo", "low", False,
+              "run cargo test and keep the output"),
+    "valgrind": ("Valgrind", "low-level", "memory-management profiling",
+                 "Find memory errors and leaks.", "valgrind", "low", False,
+                 "show the leak or the invalid access and the allocation site"),
+    "cmake": ("CMake", "low-level", "compiler-toolchain cpp-programming",
+              "Configure a native build.", "cmake", "low", False,
+              "configure and build from a clean directory"),
+    "ninja": ("Ninja", "low-level", "compiler-toolchain",
+              "Run a fast native build.", "ninja", "low", False,
+              "build from a clean directory"),
+    "sqlite3": ("sqlite3", "data", "sql data-analysis",
+                "Query a SQLite database.", "sqlite3", "low", False,
+                "show the query and the row count"),
+    "python3": ("Python 3", "automation", "scripting api-integration data-analysis",
+                "Run scripts and automation.", "python3", "low", False,
+                "run the script and keep its output"),
+    "node": ("Node.js", "frontend", "frontend-engineering scripting",
+             "Run JavaScript tooling and browser automation.", "node", "low", False,
+             "run the command and keep the output"),
+    "ffmpeg": ("FFmpeg", "media", "video-editing video-production",
+               "Transcode, cut and inspect media.", "ffmpeg", "low", False,
+               "probe the output and check duration and streams"),
+    "magick": ("ImageMagick", "media", "visual-design thumbnail-design",
+               "Process and inspect images.", "magick convert", "low", False,
+               "check the output dimensions and format"),
+    "pandoc": ("Pandoc", "writing", "technical-writing documentation",
+               "Convert documents between formats.", "pandoc", "low", False,
+               "open the output and check the rendered structure"),
+    "jq": ("jq", "security", "log-analysis data-analysis",
+           "Query JSON logs and API output.", "jq", "low", False,
+           "show the filter and the extracted value"),
+}
+
+TOOL_INSTALL = {
+    "ghidra": {"linux": "sudo pacman -S ghidra", "darwin": "brew install --cask ghidra",
+               "win32": "winget install NSA.Ghidra"},
+    "rizin": {"linux": "sudo pacman -S rizin", "darwin": "brew install rizin"},
+    "radare2": {"linux": "sudo pacman -S radare2", "darwin": "brew install radare2"},
+    "gdb": {"linux": "sudo pacman -S gdb", "darwin": "brew install gdb"},
+    "lldb": {"linux": "sudo pacman -S lldb", "darwin": "xcode-select --install"},
+    "frida": {"linux": "pipx install frida-tools", "darwin": "pipx install frida-tools"},
+    "volatility3": {"linux": "pipx install volatility3", "darwin": "pipx install volatility3"},
+    "capa": {"linux": "pipx install flare-capa", "darwin": "pipx install flare-capa"},
+    "yara": {"linux": "sudo pacman -S yara", "darwin": "brew install yara"},
+    "sigma-cli": {"linux": "pipx install sigma-cli", "darwin": "pipx install sigma-cli"},
+    "wireshark": {"linux": "sudo pacman -S wireshark-qt", "darwin": "brew install --cask wireshark"},
+    "tshark": {"linux": "sudo pacman -S wireshark-cli", "darwin": "brew install wireshark"},
+    "nmap": {"linux": "sudo pacman -S nmap", "darwin": "brew install nmap", "win32": "winget install Insecure.Nmap"},
+    "semgrep": {"linux": "pipx install semgrep", "darwin": "brew install semgrep"},
+    "trivy": {"linux": "sudo pacman -S trivy", "darwin": "brew install trivy"},
+    "prowler": {"linux": "pipx install prowler", "darwin": "pipx install prowler"},
+    "netexec": {"linux": "pipx install netexec", "darwin": "pipx install netexec"},
+    "certipy": {"linux": "pipx install certipy-ad", "darwin": "pipx install certipy-ad"},
+    "binwalk": {"linux": "pipx install binwalk", "darwin": "brew install binwalk"},
+    "unblob": {"linux": "pipx install unblob", "darwin": "pipx install unblob"},
+    "qemu": {"linux": "sudo pacman -S qemu-full", "darwin": "brew install qemu"},
+    "apktool": {"linux": "sudo pacman -S apktool", "darwin": "brew install apktool"},
+    "jadx": {"linux": "sudo pacman -S jadx", "darwin": "brew install jadx"},
+    "adb": {"linux": "sudo pacman -S android-tools", "darwin": "brew install android-platform-tools"},
+    "fastboot": {"linux": "sudo pacman -S android-tools", "darwin": "brew install android-platform-tools"},
+    "flashrom": {"linux": "sudo pacman -S flashrom", "darwin": "brew install flashrom"},
+    "openocd": {"linux": "sudo pacman -S openocd", "darwin": "brew install openocd"},
+    "esptool": {"linux": "pipx install esptool", "darwin": "pipx install esptool"},
+    "avrdude": {"linux": "sudo pacman -S avrdude", "darwin": "brew install avrdude"},
+    "sigrok-cli": {"linux": "sudo pacman -S sigrok-cli", "darwin": "brew install sigrok-cli"},
+    "pulseview": {"linux": "sudo pacman -S pulseview", "darwin": "brew install --cask pulseview"},
+    "minicom": {"linux": "sudo pacman -S minicom", "darwin": "brew install minicom"},
+    "picocom": {"linux": "sudo pacman -S picocom", "darwin": "brew install picocom"},
+    "socat": {"linux": "sudo pacman -S socat", "darwin": "brew install socat"},
+    "dfu-util": {"linux": "sudo pacman -S dfu-util", "darwin": "brew install dfu-util"},
+    "kicad": {"linux": "sudo pacman -S kicad", "darwin": "brew install --cask kicad",
+              "win32": "winget install KiCad.KiCad"},
+    "ngspice": {"linux": "sudo pacman -S ngspice", "darwin": "brew install ngspice"},
+    "ltspice": {"linux": "vendor download from Analog Devices", "darwin": "vendor download from Analog Devices",
+                "win32": "winget install AnalogDevices.LTspice"},
+    "freecad": {"linux": "sudo pacman -S freecad", "darwin": "brew install --cask freecad"},
+    "openscad": {"linux": "sudo pacman -S openscad", "darwin": "brew install --cask openscad"},
+    "gerbv": {"linux": "sudo pacman -S gerbv", "darwin": "brew install gerbv"},
+    "verilator": {"linux": "sudo pacman -S verilator", "darwin": "brew install verilator"},
+    "yosys": {"linux": "sudo pacman -S yosys", "darwin": "brew install yosys"},
+    "nextpnr": {"linux": "sudo pacman -S nextpnr", "darwin": "brew install nextpnr"},
+    "ghdl": {"linux": "sudo pacman -S ghdl", "darwin": "brew install ghdl"},
+    "opensta": {"linux": "sudo pacman -S opensta", "darwin": "brew install opensta"},
+    "arm-none-eabi-gcc": {"linux": "sudo pacman -S arm-none-eabi-gcc", "darwin": "brew install arm-none-eabi-gcc"},
+    "riscv64-unknown-elf-gcc": {"linux": "sudo pacman -S riscv64-elf-gcc", "darwin": "brew install riscv64-elf-gcc"},
+    "platformio": {"linux": "pipx install platformio", "darwin": "pipx install platformio"},
+    "arduino-cli": {"linux": "sudo pacman -S arduino-cli", "darwin": "brew install arduino-cli"},
+    "playwright": {"linux": "pipx install playwright", "darwin": "pipx install playwright"},
+    "selenium": {"linux": "pipx install selenium", "darwin": "pipx install selenium"},
+    "pyautogui": {"linux": "pipx install pyautogui", "darwin": "pipx install pyautogui"},
+    "tesseract": {"linux": "sudo pacman -S tesseract", "darwin": "brew install tesseract"},
+    "xdotool": {"linux": "sudo pacman -S xdotool"},
+    "wmctrl": {"linux": "sudo pacman -S wmctrl"},
+    "grim": {"linux": "sudo pacman -S grim"},
+    "scrot": {"linux": "sudo pacman -S scrot"},
+    "chromium": {"linux": "sudo pacman -S chromium", "darwin": "brew install --cask chromium"},
+    "firefox": {"linux": "sudo pacman -S firefox", "darwin": "brew install --cask firefox"},
+    "tcpdump": {"linux": "sudo pacman -S tcpdump", "darwin": "brew install tcpdump"},
+    "zeek": {"linux": "sudo pacman -S zeek", "darwin": "brew install zeek"},
+    "suricata": {"linux": "sudo pacman -S suricata", "darwin": "brew install suricata"},
+    "osquery": {"linux": "sudo pacman -S osquery", "darwin": "brew install --cask osquery"},
+    "kubectl": {"linux": "sudo pacman -S kubectl", "darwin": "brew install kubectl"},
+    "terraform": {"linux": "sudo pacman -S terraform", "darwin": "brew install terraform"},
+    "ansible": {"linux": "sudo pacman -S ansible", "darwin": "brew install ansible"},
+    "gcc": {"linux": "sudo pacman -S gcc", "darwin": "xcode-select --install"},
+    "clang": {"linux": "sudo pacman -S clang", "darwin": "xcode-select --install"},
+    "rustc": {"linux": "sudo pacman -S rustup", "darwin": "brew install rustup"},
+    "cargo": {"linux": "sudo pacman -S rustup", "darwin": "brew install rustup"},
+    "valgrind": {"linux": "sudo pacman -S valgrind", "darwin": "brew install valgrind"},
+    "cmake": {"linux": "sudo pacman -S cmake", "darwin": "brew install cmake"},
+    "ninja": {"linux": "sudo pacman -S ninja", "darwin": "brew install ninja"},
+    "sqlite3": {"linux": "sudo pacman -S sqlite", "darwin": "brew install sqlite"},
+    "python3": {"linux": "sudo pacman -S python", "darwin": "brew install python"},
+    "node": {"linux": "sudo pacman -S nodejs", "darwin": "brew install node"},
+    "ffmpeg": {"linux": "sudo pacman -S ffmpeg", "darwin": "brew install ffmpeg"},
+    "magick": {"linux": "sudo pacman -S imagemagick", "darwin": "brew install imagemagick"},
+    "pandoc": {"linux": "sudo pacman -S pandoc", "darwin": "brew install pandoc"},
+    "jq": {"linux": "sudo pacman -S jq", "darwin": "brew install jq"},
+}
 
 # Names that act as a workflow spine. At most one is selected, because their instructions overlap by design.
 WORKFLOW_NAMES = {"poteto-mode", "pstack", "figure-it-out", "orchestration", "wayfinder", "to-spec", "plan",
@@ -1244,9 +2549,15 @@ LANE_DOMAINS = {
     "game-dev": {"game", "design", "software", "performance", "quality"},
     "omarchy-dev": {"infrastructure", "software", "security", "quality", "writing"},
     "research": {"research", "writing", "data", "quality"},
+    "embedded": {"embedded", "electronics", "software", "quality", "low-level"},
+    "hardware": {"hardware", "electronics", "embedded", "security", "research"},
+    "electronics": {"electronics", "hardware", "embedded", "systems", "quality"},
+    "automation": {"automation", "computer-use", "software", "infrastructure", "quality"},
+    "computer-use": {"computer-use", "automation", "quality", "software"},
+    "low-level": {"low-level", "software", "performance", "security", "quality"},
 }
 
-CAPS_VERSION = "12"
+CAPS_VERSION = "13"
 
 
 # ---------------------------------------------------------------------------------------------------- basics
@@ -1466,6 +2777,37 @@ def migrate(c):
         count integer not null default 1,
         first_at integer not null default 0,
         last_at integer not null default 0);
+    create table if not exists user_tools (
+        name text primary key,
+        label text not null default '',
+        domain text not null default 'custom',
+        caps text not null default '',
+        purpose text not null default '',
+        commands text not null default '',
+        os text not null default '',
+        risk text not null default 'low',
+        network integer not null default 0,
+        verify text not null default '',
+        created_at integer not null default 0);
+    create table if not exists knowledge (
+        id integer primary key autoincrement,
+        topic text not null default '',
+        claim text not null default '',
+        detail text not null default '',
+        source text not null default '',
+        source_date text not null default '',
+        version text not null default '',
+        hardware_rev text not null default '',
+        confidence text not null default 'medium',
+        status text not null default 'draft',
+        tags text not null default '',
+        project text not null default '',
+        created_at integer not null default 0,
+        updated_at integer not null default 0,
+        verified_at integer not null default 0,
+        promoted_to text not null default '');
+    create index if not exists knowledge_topic on knowledge(topic);
+    create index if not exists knowledge_status on knowledge(status);
     """)
     have = {r[1] for r in c.execute("pragma table_info(skills)")}
     if "token_estimate" not in have:
@@ -2005,6 +3347,110 @@ def role_of(row, caps: dict) -> str:
     return "specialist"
 
 
+PLATFORM = "win32" if sys.platform.startswith("win") else ("darwin" if sys.platform == "darwin" else "linux")
+
+
+def tool_specs(c=None) -> dict[str, dict]:
+    """The built-in registry plus user registrations. Specs carry capability ids, not prose, so a task can
+    select tools the same way it selects skills."""
+    out = {}
+    for tid, spec in TOOLS.items():
+        label, domain, caps, purpose, commands, risk, network, verify = spec[:8]
+        platforms = tuple(spec[8]) if len(spec) > 8 else ("linux", "darwin", "win32")
+        out[tid] = {"name": tid, "label": label, "domain": domain, "caps": caps.split(),
+                    "purpose": purpose, "commands": commands.split(), "risk": risk, "network": network,
+                    "verify": verify, "platforms": platforms, "source": "builtin"}
+    if c is not None:
+        try:
+            rows = c.execute("select * from user_tools order by name").fetchall()
+        except sqlite3.OperationalError:
+            rows = []
+        for r in rows:
+            out[r["name"]] = {"name": r["name"], "label": r["label"] or r["name"],
+                              "domain": r["domain"] or "custom", "caps": (r["caps"] or "").split(),
+                              "purpose": r["purpose"] or "", "commands": (r["commands"] or "").split(),
+                              "risk": r["risk"] or "low", "network": bool(r["network"]),
+                              "verify": r["verify"] or "", "platforms": tuple((r["os"] or "").split()) or
+                              ("linux", "darwin", "win32"), "source": "user"}
+    return out
+
+
+def tool_available(spec: dict) -> tuple[bool, str]:
+    """Availability by PATH lookup and file existence only. No tool is executed here."""
+    if spec.get("platforms") and PLATFORM not in spec["platforms"]:
+        return False, ""
+    for cmd in spec.get("commands") or []:
+        if "/" in cmd or "\\" in cmd:
+            p = Path(cmd).expanduser()
+            if p.is_file() and os.access(p, os.X_OK):
+                return True, str(p)
+            continue
+        p = shutil.which(cmd)
+        if p:
+            return True, p
+    return False, ""
+
+
+def tool_install_hint(tid: str, spec: dict) -> str:
+    hints = TOOL_INSTALL.get(tid) or {}
+    if hints.get(PLATFORM):
+        return hints[PLATFORM]
+    if spec.get("platforms") and PLATFORM not in spec["platforms"]:
+        return f"runs on {', '.join(spec['platforms'])}"
+    if spec.get("source") == "user":
+        return "user registered tool"
+    return "install from the vendor or your package manager"
+
+
+def recommend_tools(c, analysis: dict, selected: list | None = None, limit: int = 6) -> list[dict]:
+    """Tools whose capabilities cover the task's core needs. Relevance comes first; availability is only a
+    tiebreak and a status, because a missing correct tool is better than a present wrong one."""
+    req = analysis.get("requirements") or {}
+    need = {cap: v["weight"] for cap, v in req.items() if v["weight"] >= 0.5}
+    for s in selected or []:
+        for cap, val in list((s.get("caps") or {}).items())[:5]:
+            need[cap] = max(need.get(cap, 0.0), 0.4 * val)
+    if not need:
+        return []
+    core = {cap for cap, v in req.items() if v["weight"] >= 0.8}
+    primary = set(analysis.get("primary_domains") or [])
+    scored = []
+    for tid, spec in tool_specs(c).items():
+        if PLATFORM not in spec["platforms"]:
+            continue
+        if not spec["caps"] or need.get(spec["caps"][0], 0.0) < 0.5:
+            continue  # the first capability is the tool's primary purpose; a generic side match is not enough
+        if spec["domain"] not in primary and need.get(spec["caps"][0], 0.0) < 1.0:
+            continue  # a tool outside the task's domains must be a direct core match
+        score = sum(need.get(cap, 0.0) for cap in spec["caps"])
+        if not score:
+            continue
+        if spec["domain"] in primary:
+            score += 0.5
+        if set(spec["caps"]) & core:
+            score += 0.7
+        if score < 1.1:
+            continue
+        scored.append((score, tid, spec))
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    per_domain: dict[str, int] = {}
+    out = []
+    for score, tid, spec in scored:
+        if per_domain.get(spec["domain"], 0) >= 3:
+            continue
+        available, path = tool_available(spec)
+        out.append({"name": tid, "label": spec["label"], "domain": spec["domain"],
+                    "caps": spec["caps"], "purpose": spec["purpose"], "risk": spec["risk"],
+                    "network": spec["network"], "verify": spec["verify"], "available": available,
+                    "path": path, "install": "" if available else tool_install_hint(tid, spec),
+                    "score": round(score, 2)})
+        per_domain[spec["domain"]] = per_domain.get(spec["domain"], 0) + 1
+        if len(out) >= limit:
+            break
+    out.sort(key=lambda x: (-x["score"], not x["available"], x["name"]))
+    return out
+
+
 def _match_keywords(text: str, keywords) -> list[str]:
     return [kw for kw in keywords if _kw_rx(kw).search(text)]
 
@@ -2063,6 +3509,11 @@ def analyze_task(prompt: str, cfg: dict | None = None) -> dict:
         top_priority = max(SCENARIO_PRIORITY.get(s["id"], 2) for s in scenarios)
         if top_priority >= 3:
             scenarios = [s for s in scenarios if SCENARIO_PRIORITY.get(s["id"], 2) >= 3]
+        drop = set()
+        for s in scenarios:
+            drop |= SCENARIO_DROP.get(s["id"], set())
+        if drop:
+            scenarios = [s for s in scenarios if s["id"] not in drop]
         scenarios = scenarios[:4]
     intent_rows = []
     for iid, (label, rx, _caps) in INTENTS.items():
@@ -2121,9 +3572,12 @@ def analyze_task(prompt: str, cfg: dict | None = None) -> dict:
         for cap in DOMAINS[d["id"]]["caps"]:
             need(cap, 0.35 + min(0.25, d["score"] / 10.0), f"domain:{d['id']}")
 
-    # choose named profiles from the same signals; scenario and deliverable hints are the strong ones
-    profiles = []
-    hints = {pid for s in scenarios for pid in SCENARIOS[s["id"]].get("profiles", [])}
+    # choose named profiles from the same signals. A scenario's own profile list is the strongest hint:
+    # it says which expert the task shape needs, so fill from it first, then score the rest.
+    scored = []
+    hints = set()
+    for s in scenarios:
+        hints |= set(SCENARIOS[s["id"]].get("profiles", []))
     deliverable_hints = {pid for d in deliverable_rows for pid in DELIVERABLE_PROFILES.get(d["id"], [])}
     for pid, p in PROFILE_TEMPLATES.items():
         score = 0.0
@@ -2134,14 +3588,33 @@ def analyze_task(prompt: str, cfg: dict | None = None) -> dict:
             score += 2.5
         if pid in deliverable_hints:
             score += 2.0
-        if score >= 2.4:
-            profiles.append({"id": pid, "label": p["label"], "score": round(score, 2)})
-    profiles.sort(key=lambda x: (-x["score"], x["id"]))
-    if deliverable_hints and not any(p["id"] in deliverable_hints for p in profiles[:2]):
-        extra = next((p for p in profiles[2:] if p["id"] in deliverable_hints), None)
-        if extra:
-            profiles = profiles[:1] + [extra]
-    profiles = profiles[:2]
+        scored.append((round(score, 2), pid))
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    score_of = {pid: sc for sc, pid in scored}
+    max_profiles = 3 if (len(firm_domains) >= 2 or len(scenarios) >= 2 or
+                         any(SCENARIO_PRIORITY.get(s["id"], 2) >= 3 for s in scenarios)) else 2
+    hint_order = []
+    for s in scenarios:
+        for pid in SCENARIOS[s["id"]].get("profiles", []):
+            if pid in PROFILE_TEMPLATES and pid not in hint_order:
+                hint_order.append(pid)
+    chosen = [pid for pid in hint_order if score_of.get(pid, 0) >= 2.0][:max_profiles]
+    fill_bar = 2.8 if scenarios else 2.4
+    for sc, pid in scored:
+        if len(chosen) >= max_profiles:
+            break
+        if pid not in chosen and sc >= fill_bar:
+            chosen.append(pid)
+    if not scenarios and deliverable_hints and not any(x in deliverable_hints for x in chosen):
+        best = next((pid for sc, pid in scored if pid in deliverable_hints), None)
+        if best:
+            chosen = (chosen[:max_profiles - 1] + [best]) if max_profiles > 1 else [best]
+    dropped = set()
+    for s in scenarios:
+        dropped |= PROFILE_DROP_BY_SCENARIO.get(s["id"], set())
+    chosen = [pid for pid in chosen if pid not in dropped]
+    profiles = [{"id": pid, "label": PROFILE_TEMPLATES[pid]["label"], "score": score_of.get(pid, 0)}
+                for pid in chosen]
     for p in profiles:
         for cap in PROFILE_TEMPLATES[p["id"]]["caps"]:
             need(cap, 0.45, f"profile:{p['id']}")
@@ -2203,9 +3676,40 @@ def analyze_task(prompt: str, cfg: dict | None = None) -> dict:
         "profile_mode": False, "intents": intent_rows, "deliverables": deliverable_rows, "profiles": profiles,
         "requirements": req, "verification": verification, "safety": safety, "complexity": complexity,
         "primary_domains": primary, "confidence": confidence, "abstain": bool(abstain),
+        "verification_profile": verification_profile({"domains": domains, "scenarios": scenarios}),
         "reason": "no clear domain or scenario" if not strong else ("no required capability" if not req else
                   ("low confidence" if confidence < 0.35 else "")),
     }
+
+
+def verification_profile(analysis: dict, limit: int = 2) -> list[dict]:
+    """The proof a discipline needs: methods and evidence, not just a task checklist. Firm domains come first,
+    then the domains the task's scenarios name. Only two entries reach a profile, to keep it small."""
+    ids: list[str] = []
+
+    def add(did: str):
+        if did in VERIFY_PROFILES and did not in ids:
+            ids.append(did)
+
+    for d in analysis.get("domains", []):
+        if d.get("firm"):
+            add(d["id"])
+    if not ids:
+        for d in analysis.get("domains", [])[:2]:
+            add(d["id"])
+    for s in analysis.get("scenarios", []):
+        for cap in SCENARIOS.get(s["id"], {}).get("caps", []):
+            spec = CAPABILITIES.get(cap)
+            if spec:
+                add(spec[1])
+    if not ids:
+        add("research")
+    out = []
+    for did in ids[:limit]:
+        vp = VERIFY_PROFILES[did]
+        out.append({"domain": did, "label": vp["label"], "proof": vp["proof"][:4],
+                    "evidence": vp["evidence"][:3]})
+    return out
 
 
 def analysis_from_profile(pid: str) -> dict:
@@ -2219,6 +3723,7 @@ def analysis_from_profile(pid: str) -> dict:
         if cap in VERIFY_CAPS:
             verification.append(VERIFY_CAPS[cap])
     query = " ".join([p["label"], p["summary"]] + [cap_label(c) for c in p["caps"]])
+    vp = verification_profile({"domains": [{"id": d, "firm": True} for d in p["domains"]], "scenarios": []})
     return {"prompt": p["label"], "query": query,
             "domains": [{"id": d, "label": DOMAINS[d]["label"], "score": 2.0, "hits": [], "firm": True}
                         for d in p["domains"]],
@@ -2230,7 +3735,7 @@ def analysis_from_profile(pid: str) -> dict:
             "primary_domains": list(dict.fromkeys(list(p["domains"]) +
                                                    [CAPABILITIES[c][1] for c in p["caps"] if c in CAPABILITIES]))[:5],
             "profile_mode": True, "profile_primary": PROFILE_PRIMARY.get(pid, p["caps"][:4]),
-            "confidence": 1.0, "abstain": False, "reason": ""}
+            "confidence": 1.0, "abstain": False, "reason": "", "verification_profile": vp}
 
 
 def merge_profile(analysis: dict, pid: str):
@@ -2256,6 +3761,7 @@ def merge_profile(analysis: dict, pid: str):
     analysis["primary_domains"] = primary[:4]
     analysis["abstain"] = False
     analysis["confidence"] = max(analysis.get("confidence", 0), 0.8)
+    analysis["verification_profile"] = verification_profile(analysis)
 
 
 def quality_of(row, verdict: str | None) -> float:
@@ -2432,9 +3938,9 @@ def compose(c, cfg: dict, analysis: dict, limit: int | None = None, budget: int 
         order = _rerank(cfg, query, analysis, cands)
         if order:
             bonus = {idx: 0.10 * (1 - i / max(1, len(order))) for i, idx in enumerate(order)}
-            for idx, c in enumerate(cands[:24]):
-                c["score"] = round(c["score"] + bonus.get(idx, 0.0), 3)
-                c["rerank"] = order.index(idx) if idx in order else None
+            for idx, cand in enumerate(cands[:24]):
+                cand["score"] = round(cand["score"] + bonus.get(idx, 0.0), 3)
+                cand["rerank"] = order.index(idx) if idx in order else None
             cands.sort(key=lambda x: (-x["score"], x["name"]))
     floor = 0.12 if loose else 0.18
     cands = [c for c in cands if c["score"] >= floor]
@@ -2535,6 +4041,8 @@ def compose(c, cfg: dict, analysis: dict, limit: int | None = None, budget: int 
             has_verify = any(s["role"] == "verification" for s in selected)
             if has_spec and (has_verify or not needs_verify):
                 break
+        cand["gain"] = round(gain, 3)
+        cand["required"] = gain >= 0.18
         selected.append(cand)
         for k, val in cand["caps"].items():
             covered[k] = max(covered.get(k, 0), min(1.0, val * 1.15))
@@ -2560,7 +4068,8 @@ def compose(c, cfg: dict, analysis: dict, limit: int | None = None, budget: int 
                     "tokens": int(row["tokens"] or 0), "risk": row["risk"] or "", "role": role,
                     "score": 0.0, "coverage": 0.0, "core_coverage": 0.0,
                     "quality": quality_of(row, reviews.get(dep)), "caps": caps.get(dep, {}),
-                    "why": [f"required by {s['name']}"], "depends_on": [], "required_by": s["name"]}
+                    "why": [f"required by {s['name']}"], "depends_on": [], "required_by": s["name"],
+                    "required": True}
             selected.append(cand)
             for k, val in cand["caps"].items():
                 covered[k] = max(covered.get(k, 0), min(1.0, val * 1.15))
@@ -2586,6 +4095,13 @@ def compose(c, cfg: dict, analysis: dict, limit: int | None = None, budget: int 
         suppressed.append({"name": cand["name"], "reason": reason, "score": cand["score"]})
 
     always = always_on(cfg)
+    needs_verify = any(k in {"testing", "verification", "qa", "test-planning", "release-readiness"}
+                       for k in req)
+    for s in selected:
+        if s["role"] == "verification" and needs_verify:
+            s["required"] = True
+    if selected:
+        selected[0]["required"] = True
     for s in selected:
         s["already_on"] = s["name"] in always
         s["load"] = ("already on" if s["already_on"] else f"skills-gate use {s['name']}")
@@ -2593,7 +4109,70 @@ def compose(c, cfg: dict, analysis: dict, limit: int | None = None, budget: int 
     load_tokens = sum(s["tokens"] for s in selected if not s["already_on"])
     return {"analysis": analysis, "selected": selected, "suppressed": suppressed, "gaps": gaps,
             "coverage": coverage, "load_tokens": load_tokens, "dep_notes": dep_notes,
+            "sequence": plan_sequence(analysis, selected),
+            "tools": recommend_tools(c, analysis, selected),
             "budget": budget, "limit": limit, "always_loaded": always_loaded}
+
+
+# A task executes in phases, not as a pile of playbooks. The sequence names the order and one checkpoint per
+# phase; it is derived from the selected skills' strongest capabilities, so it never invents work.
+SEQUENCE_PHASES = [
+    ("Scope and evidence", {"authorization-scope", "recon", "evidence-handling", "provenance", "research",
+                            "source-evaluation", "fact-checking", "safety-critical"}),
+    ("Analyze", {"reverse-engineering", "static-analysis", "dynamic-analysis", "disassembly", "decompilation",
+                 "firmware-analysis", "pcb-recon", "circuit-analysis", "datasheet-analysis", "memory-forensics",
+                 "log-analysis", "debugging", "profiling", "root-cause", "component-id", "board-tracing",
+                 "bus-identification"}),
+    ("Build or reproduce", {"implementation", "firmware-development", "embedded-c", "embedded-rust", "microcontroller",
+                            "pcb-design", "pcb-layout", "schematic-design", "c-programming", "cpp-programming",
+                            "rust-programming", "gui-automation", "browser-automation", "workflow-execution",
+                            "requirements-engineering", "protocol-reconstruction", "systems-integration", "fpga",
+                            "verilog", "vhdl"}),
+    ("Measure and verify", VERIFY_CAPS_SET | {"electrical-measurement", "benchmarking", "hardware-verification",
+                                               "state-verification", "v-and-v", "logic-analyzer", "drc"}),
+    ("Report and hand off", {"technical-reporting", "technical-writing", "documentation", "synthesis"}),
+]
+PHASE_CHECK = {
+    "Scope and evidence": "record the scope, the evidence and its hashes before changing anything",
+    "Analyze": "record the tool, version and artifact for every claim",
+    "Build or reproduce": "name the interface and the contract first; keep a known-good copy",
+    "Measure and verify": "run the checks above and keep the output",
+    "Report and hand off": "state confidence, evidence and what remains unknown",
+}
+
+
+def plan_sequence(analysis: dict, selected: list) -> list[dict]:
+    """Order the selected skills into phases with one checkpoint each. A skill joins the first phase its
+    strongest capabilities touch; the fallback uses its top capability's domain."""
+    buckets = {name: [] for name, _ in SEQUENCE_PHASES}
+    for s in selected:
+        caps = list((s.get("caps") or {}).keys())[:6]
+        target = None
+        for name, capset in SEQUENCE_PHASES:
+            if set(caps) & capset:
+                target = name
+                break
+        if target is None:
+            did = CAPABILITIES.get(caps[0], (None, None))[1] if caps else ""
+            if did in {"security", "research"}:
+                target = "Scope and evidence"
+            elif did in {"quality", "performance"}:
+                target = "Measure and verify"
+            elif did == "writing":
+                target = "Report and hand off"
+            else:
+                target = "Build or reproduce"
+        buckets[target].append(s["name"])
+    out = []
+    verification = analysis.get("verification") or []
+    for name, _ in SEQUENCE_PHASES:
+        if not buckets[name]:
+            continue
+        check = PHASE_CHECK[name]
+        if name == "Measure and verify" and verification:
+            check = "; ".join(verification[:2])
+        out.append({"phase": name, "skills": buckets[name], "checkpoint": check})
+    return out
 
 
 def skill_headings(name: str, limit: int = 4) -> list[str]:
@@ -2640,7 +4219,8 @@ def profile_markdown(result: dict, cfg: dict, detail: int = 2) -> str:
     lines += ["", "## Skills to load"]
     for i, s in enumerate(result["selected"], 1):
         caps = ", ".join(cap_label(c) for c in list(s["caps"])[:5]) or "no inferred capability"
-        lines.append(f"{i}. `{s['name']}` ({s['lane']}, {s['role']}) - {caps}.")
+        optional = " (optional)" if s.get("required") is False else ""
+        lines.append(f"{i}. `{s['name']}` ({s['lane']}, {s['role']}){optional} - {caps}.")
         if detail >= 1:
             lines.append(f"   {short(s['description'], 150)}")
         lines.append(f"   Load: `{s['load']}`")
@@ -2650,12 +4230,28 @@ def profile_markdown(result: dict, cfg: dict, detail: int = 2) -> str:
                 lines.append("   Procedures: " + "; ".join(heads) + ".")
     if result.get("always_loaded"):
         lines.append("Already on: " + ", ".join(f"`{x['name']}`" for x in result["always_loaded"][:4]) + ".")
+    if result.get("sequence") and detail >= 1:
+        lines += ["", "## Execution sequence"]
+        for i, p in enumerate(result["sequence"], 1):
+            names = ", ".join(f"`{n}`" for n in p["skills"])
+            lines.append(f"{i}. {p['phase']}: {names}. Checkpoint: {p['checkpoint']}.")
+    if result.get("tools") and detail >= 1:
+        lines += ["", "## Tools"]
+        for t in result["tools"][:5 if detail >= 2 else 3]:
+            state = "available" if t["available"] else "missing"
+            extra = f"; install: {t['install']}" if not t["available"] and t["install"] else ""
+            lines.append(f"- `{t['name']}` ({state}) - {short(t['purpose'], 90)}{extra}")
+        lines.append("Plan: `skills-gate tools plan \"<task>\"`.")
     if result["gaps"]:
         lines += ["", "## Gaps"]
         for g in result["gaps"][:5]:
             lines.append(f"- `{g['cap']}` ({g['label']}): no banked skill covers it. Search: `{g['search']}`")
     if result["dep_notes"]:
         lines += ["", "## Dependency notes"] + [f"- {x}" for x in result["dep_notes"][:4]]
+    if a.get("verification_profile") and detail >= 1:
+        lines += ["", "## Proof required"]
+        for vp in a["verification_profile"]:
+            lines.append(f"- {vp['label']}: " + "; ".join(vp["proof"][:3]) + ".")
     if a.get("verification"):
         lines += ["", "## Verification"] + [f"- {v}" for v in a["verification"][:6]]
     if result["suppressed"] and detail >= 2:
@@ -2665,9 +4261,11 @@ def profile_markdown(result: dict, cfg: dict, detail: int = 2) -> str:
     lines += ["", "## Load plan"]
     loads = [s for s in result["selected"] if not s["already_on"]]
     if loads:
-        first = [s["name"] for s in loads[:2]]
-        rest = [s["name"] for s in loads[2:]]
-        lines.append("Load now: " + ", ".join(f"`skills-gate use {n}`" for n in first) + ".")
+        must = [s for s in loads if s.get("required") is not False]
+        first = [s["name"] for s in must[:2]]
+        rest = [s["name"] for s in must[2:]] + [s["name"] for s in loads if s.get("required") is False]
+        if first:
+            lines.append("Load now: " + ", ".join(f"`skills-gate use {n}`" for n in first) + ".")
         if rest:
             lines.append("Load later, only if the task reaches that part: " + ", ".join(f"`{n}`" for n in rest) + ".")
     elif result.get("always_loaded"):
@@ -3905,7 +5503,8 @@ def _analysis_view(analysis: dict) -> dict:
                               "sources": v["sources"]}
                              for k, v in sorted(analysis["requirements"].items(),
                                                 key=lambda kv: (-kv[1]["weight"], kv[0]))],
-            "verification": analysis["verification"], "safety": analysis["safety"]}
+            "verification": analysis["verification"], "safety": analysis["safety"],
+            "verification_profile": analysis.get("verification_profile", [])}
 
 
 def _result_view(result: dict) -> dict:
@@ -3915,7 +5514,8 @@ def _result_view(result: dict) -> dict:
             "suppressed": result["suppressed"], "gaps": result["gaps"], "coverage": result["coverage"],
             "load_tokens": result["load_tokens"], "budget": result["budget"], "limit": result["limit"],
             "level": result.get("level", "L2"), "dep_notes": result["dep_notes"],
-            "always_loaded": result.get("always_loaded", [])}
+            "sequence": result.get("sequence", []), "always_loaded": result.get("always_loaded", []),
+            "tools": result.get("tools", [])}
 
 
 def cmd_orchestrate(a):
@@ -4072,6 +5672,145 @@ def cmd_capability(a):
         meta_set(c, "caps_dirty", "1")
         c.commit()
         say(f"[caps] {name}: user overrides cleared")
+
+
+def cmd_tools(a):
+    """The tool registry: what a task can use, whether it is here, and how to get it if it is not. Nothing is
+    installed here; the user approves an install, then `tools check` verifies it."""
+    c = db()
+    specs = tool_specs(c)
+    action = a.action or "list"
+    args = list(a.args or [])
+    if action == "show":
+        name = args[0] if args else ""
+        spec = specs.get(name)
+        if not spec:
+            close = difflib.get_close_matches(name, list(specs), n=3)
+            die(f"no tool {name!r}" + (f" (close: {', '.join(close)})" if close else "") +
+                "; `skills-gate tools list` shows the registry")
+        avail, path = tool_available(spec)
+        out = {k: v for k, v in spec.items()} | {"available": avail, "path": path,
+                                                 "install": tool_install_hint(name, spec)}
+        if a.json:
+            say(json.dumps(out, indent=1))
+            return
+        say(f"{spec['label']} ({name})  domain={spec['domain']}  risk={spec['risk']}" +
+            ("  network" if spec["network"] else ""))
+        say(f"  purpose: {spec['purpose']}")
+        say(f"  capabilities: {', '.join(spec['caps'])}")
+        say(f"  commands: {', '.join(spec['commands']) or 'manual'}")
+        say(f"  platforms: {', '.join(spec['platforms'])}")
+        say(f"  status: {'available at ' + path if avail else 'missing'}")
+        if not avail:
+            say(f"  install: {tool_install_hint(name, spec)}")
+        if spec["verify"]:
+            say(f"  verify: {spec['verify']}")
+        return
+    if action == "check":
+        names = args or sorted(specs)
+        unknown = [n for n in names if n not in specs]
+        if unknown:
+            die(f"no such tool: {', '.join(unknown)}")
+        rows = []
+        for name in names:
+            avail, path = tool_available(specs[name])
+            rows.append({"name": name, "domain": specs[name]["domain"], "available": avail, "path": path,
+                         "install": "" if avail else tool_install_hint(name, specs[name])})
+        if a.json:
+            say(json.dumps(rows, indent=1))
+            return
+        for r in rows:
+            say(f"[{'have' if r['available'] else 'miss'}] {r['name']:<24} {r['domain']:<12} "
+                f"{r['path'] or r['install']}")
+        if args:
+            say(f"{sum(1 for r in rows if r['available'])}/{len(rows)} available")
+        return
+    if action == "plan":
+        task = " ".join(args).strip()
+        caps = [norm_cap(x) for x in (a.caps or [])]
+        bad = [x for x, cid in zip(a.caps or [], caps) if not cid or cid not in CAPABILITIES]
+        if bad:
+            die(f"unknown capabilities: {', '.join(bad)}")
+        if not task and not caps:
+            die('tools plan needs a task or --caps: skills-gate tools plan "reverse engineer this firmware"')
+        analysis = analyze_task(task) if task else {"domains": [], "scenarios": [], "requirements": {},
+                                                    "primary_domains": []}
+        for cid in caps:
+            if cid:
+                analysis["requirements"][cid] = {"weight": 1.0, "sources": ["user"]}
+                spec = CAPABILITIES[cid]
+                if spec[1] not in analysis["primary_domains"]:
+                    analysis["primary_domains"].append(spec[1])
+        if not analysis["requirements"]:
+            die("no clear tool need from that task; name capabilities with --caps")
+        tools = recommend_tools(c, analysis, limit=a.limit)
+        if a.json:
+            say(json.dumps({"task": task, "tools": tools}, indent=1))
+            return
+        if not tools:
+            say("no registered tool covers that task")
+            return
+        say(f"tools for: {short(task, 100) or ', '.join(caps)}")
+        for t in tools:
+            state = f"available at {t['path']}" if t["available"] else f"missing; install: {t['install']}"
+            say(f"- {t['name']:<20} {t['domain']:<10} {state}")
+            say(f"  {short(t['purpose'], 100)}")
+            say(f"  verify: {t['verify']}")
+        say("Install only after the user agrees, then run `skills-gate tools check <names>`.")
+        return
+    if action == "register":
+        if not args:
+            die("tools register needs a name")
+        name = args[0]
+        if not NAME_RX.fullmatch(name):
+            die(f"bad tool name {name!r}")
+        if name in TOOLS:
+            die(f"{name} is a built-in tool; register it under the name you call it by")
+        if not a.command:
+            die("tools register needs --command, the executable to check on PATH")
+        caps = [norm_cap(x) for x in (a.caps or [])]
+        if not caps or any(not cid or cid not in CAPABILITIES for cid in caps):
+            die("tools register needs --caps with known capability ids (`skills-gate capability list`)")
+        platforms = tuple((a.os or PLATFORM).replace(",", " ").split())
+        c.execute("insert or replace into user_tools values (?,?,?,?,?,?,?,?,?,?,?)",
+                  (name, a.label or name, a.domain or "custom", " ".join(caps), a.purpose or "",
+                   a.command, " ".join(platforms), a.risk, int(a.network), a.verify or "", now()))
+        activity(c, "tool_register", detail=name)
+        c.commit()
+        avail, path = tool_available(tool_specs(c)[name])
+        say(f"[tool]  {name} registered; {'found at ' + path if avail else 'not found on PATH'}")
+        return
+    if action == "unregister":
+        name = args[0] if args else ""
+        if name in TOOLS:
+            die(f"{name} is a built-in tool and cannot be removed")
+        if not c.execute("select 1 from user_tools where name=?", (name,)).fetchone():
+            die(f"no user tool {name!r}")
+        c.execute("delete from user_tools where name=?", (name,))
+        c.commit()
+        say(f"[tool]  {name} removed")
+        return
+    rows = []
+    for name, spec in sorted(specs.items()):
+        if a.domain and spec["domain"] != a.domain:
+            continue
+        avail, path = tool_available(spec)
+        if a.missing and avail:
+            continue
+        if a.available and not avail:
+            continue
+        rows.append({k: v for k, v in spec.items()} | {"available": avail, "path": path,
+                                                      "install": "" if avail else tool_install_hint(name, spec)})
+    if a.json:
+        say(json.dumps(rows, indent=1))
+        return
+    for r in rows:
+        say(f"[{'have' if r['available'] else 'miss'}] {r['name']:<24} {r['domain']:<12} "
+            f"{short(r['purpose'], 72)}")
+    say(f"{sum(1 for r in rows if r['available'])}/{len(rows)} available. "
+        "`tools show NAME` for detail; `tools plan \"<task>\"` for a recommendation.")
+
+
 def cmd_scope(a):
     """List scoped skills, set or clear one skill's scope, or derive the scope of every banked skill."""
     c = db()
@@ -8129,6 +9868,24 @@ def main(argv=None):
     cp = csub.add_parser("rebuild", help="recompute inferred capabilities")
     cp.add_argument("--json", action="store_true")
     cp.set_defaults(f=cmd_capability)
+    p = sp.add_parser("tools", help="tool registry: list | show NAME | check [NAME...] | plan TASK | register NAME")
+    p.add_argument("action", nargs="?", choices=["list", "show", "check", "plan", "register", "unregister"],
+                   default="list")
+    p.add_argument("args", nargs="*", help="tool names, or the task for plan")
+    p.add_argument("--domain", help="only this tool domain")
+    p.add_argument("--missing", action="store_true", help="list: only missing tools")
+    p.add_argument("--available", action="store_true", help="list: only available tools")
+    p.add_argument("--caps", nargs="+", help="plan: capability ids instead of a task")
+    p.add_argument("--command", help="register: executable or path to check on PATH")
+    p.add_argument("--label")
+    p.add_argument("--purpose")
+    p.add_argument("--risk", choices=["low", "medium", "high"], default="low")
+    p.add_argument("--network", action="store_true", help="register: this tool reaches the network")
+    p.add_argument("--verify", help="register: how to check its output")
+    p.add_argument("--os", help="register: platforms, space or comma separated")
+    p.add_argument("--limit", type=int, default=8, help="plan: at most this many tools")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(f=cmd_tools)
     p = sp.add_parser("scope", help="show, set (<skill> <folder>) or clear a skill's project scope; --migrate")
     p.add_argument("skill", nargs="?")
     p.add_argument("path", nargs="?")
