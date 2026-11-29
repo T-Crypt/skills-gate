@@ -32,8 +32,8 @@ work, not incomplete work.
 7. **Live bank.** `capability rebuild` and `reindex` ran on the real bank: 156 skills reindexed, 158 in the
    bank, 8 cold. The installed binary at `~/.local/share/skills-gate/live/bin/skills-gate` is now 0.9.0;
    the previous binary is kept as `skills-gate.pre-phase2-complete-20261129`.
-8. **Push and PR.** The work is on branch `feat/phase2-technical-intelligence` and is pushed with a pull
-   request against `main`.
+8. **Push and PR.** The work is on branch `feat/phase2-technical-intelligence` and is pushed in pull
+   request #7: https://github.com/T-Crypt/skills-gate/pull/7
 
 ## Measurements
 
