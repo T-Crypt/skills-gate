@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900" role="img" aria-labelledby="t d">
 <title id="t">How skills-gate works</title>
-<desc id="d">On every prompt: you type a task, the prompt hook runs skills-gate suggest in about 79 milliseconds on the CPU, BM25 over skill names, descriptions and playbook headings ranks the bank and shows only matches above a bar, the agent loads one with skills-gate use or keeps it on for the project, and the load is recorded. Into the bank: a nightly catalog gathers the 20,000 skills skills.sh lists and validates each from its real SKILL.md; skills.sh, gh skill, git URLs and folders pass an install scan for pipe-to-shell, decoded payloads, reverse shells, credential reads, prompt injection, hidden unicode and binaries; high findings block and remote installs need the user's yes; outdated, diff and update keep them current. Every night tidy reads usage from Claude, Pi, OMP and Codex logs, holds skills that prompts, links or project manifests reference, switches off stale toggles after 14 days and moves skills unused for 120 days to cold storage. A session pays 389 tokens for the gate instead of 14,250 for listing all 148 skills. Banks sync across machines through a private git remote with a three-way merge per skill.</desc>
+<desc id="d">On every prompt: you type a task, the prompt hook runs skills-gate suggest in about 79 milliseconds on the CPU, BM25 over skill names, descriptions and playbook headings ranks the bank and shows only matches above a bar, the agent loads one with skills-gate use or keeps it on for the project, and the load is recorded. Into the bank: a nightly catalog gathers the 20,000 skills skills.sh lists and validates each from its real SKILL.md; skills.sh, gh skill, git URLs and folders pass an install scan for pipe-to-shell, decoded payloads, reverse shells, credential reads, prompt injection, hidden unicode and binaries; high findings block and remote installs need the user's yes; outdated, diff and update keep them current. Every night tidy reads usage from Claude, Pi, OMP and Codex logs, holds skills that prompts, links or project manifests reference, switches off stale toggles after 14 days and moves skills unused for 120 days to cold storage. A session pays 840 tokens for the gate; listing 148 skills cost 14,250. Banks sync across machines through a private git remote with a three-way merge per skill.</desc>
 <defs>
 <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1420"/><stop offset="1" stop-color="#070c13"/></linearGradient>
 <style>
@@ -115,7 +115,7 @@
 <rect class="pulse" style="animation-delay:-0.39s" x="494" y="534" width="13" height="13" rx="2" fill="#c4a1ff" opacity=".55"/>
 <rect class="pulse" style="animation-delay:-0.76s" x="513" y="534" width="13" height="13" rx="2" fill="#c4a1ff" opacity=".55"/>
 <rect class="pulse" style="animation-delay:-1.13s" x="532" y="534" width="13" height="13" rx="2" fill="#c4a1ff" opacity=".55"/>
-<text x="493" y="565" text-anchor="middle" class="m" font-size="11" fill="#8ba0b8">148 skills · 10 lanes</text>
+<text x="493" y="565" text-anchor="middle" class="m" font-size="11" fill="#8ba0b8">158 skills · 11 lanes</text>
 <text x="58" y="600" class="s" font-size="13.5" fill="#c9d6e3">A nightly catalog checks each new marketplace skill before search shows it.</text>
 <text x="58" y="622" class="s" font-size="13.5" fill="#c9d6e3"><tspan class="m" fill="#e8b56f" font-size="12.5">outdated · diff · update</tspan> keep installs current. High findings</text>
 <text x="58" y="640" class="s" font-size="13.5" fill="#c9d6e3">block, and a remote install needs the user's yes.</text>
@@ -139,15 +139,15 @@
 <circle class="pulse" style="animation-delay:-2.0s" cx="640" cy="612" r="5" fill="#c4a1ff"/>
 <text x="656" y="616" class="m" font-size="12.5" fill="#c4a1ff">registry</text>
 <text x="736" y="616" class="s" font-size="13.5" fill="#c9d6e3">lanes, names and sizes rebuilt; context cost printed</text>
-<text x="40" y="684" class="m" font-size="12.5" letter-spacing="2.5" fill="#8ba0b8">WHAT EVERY SESSION PAYS (MEASURED, 148 SKILLS)</text>
+<text x="40" y="684" class="m" font-size="12.5" letter-spacing="2.5" fill="#8ba0b8">WHAT EVERY SESSION PAYS (MEASURED)</text>
 <rect x="40" y="700" width="545" height="150" rx="12" fill="#0f1a28" stroke="#243549" stroke-width="1.5"/>
-<text x="58" y="734" class="s" font-size="13.5" fill="#c9d6e3">listing every skill</text>
+<text x="58" y="734" class="s" font-size="13.5" fill="#c9d6e3">listing every skill (148)</text>
 <rect class="grow" x="58" y="744" width="470" height="18" rx="4" fill="#ff8f8f" opacity=".75"/>
 <text x="536" y="758" class="m" font-size="12" fill="#ff8f8f">14,250</text>
-<text x="58" y="792" class="s" font-size="13.5" fill="#c9d6e3">the gate</text>
-<rect class="grow" x="58" y="802" width="13" height="18" rx="4" fill="#7ee8ac"/>
-<text x="80" y="816" class="m" font-size="12" fill="#7ee8ac">389 tokens</text>
-<text x="58" y="840" class="s" font-size="12.5" fill="#8ba0b8">The gate's own body (1,345 tokens) is read only when an agent opens it.</text>
+<text x="58" y="792" class="s" font-size="13.5" fill="#c9d6e3">the gate (158)</text>
+<rect class="grow" x="58" y="802" width="28" height="18" rx="4" fill="#7ee8ac"/>
+<text x="94" y="816" class="m" font-size="12" fill="#7ee8ac">840 tokens</text>
+<text x="58" y="840" class="s" font-size="12.5" fill="#8ba0b8">The gate is 840 tokens, listing and body. Names stay behind `lane`.</text>
 <text x="615" y="684" class="m" font-size="12.5" letter-spacing="2.5" fill="#8ba0b8">ACROSS MACHINES AND HARNESSES</text>
 <rect x="615" y="700" width="545" height="150" rx="12" fill="#0f1a28" stroke="#243549" stroke-width="1.5"/>
 <rect x="634" y="722" width="132" height="38" rx="9" fill="#0b1522" stroke="#7ad4f2" stroke-opacity=".75"/>
