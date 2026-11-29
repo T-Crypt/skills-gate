@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/banner.svg" alt="skills-gate: a lit stone archway stands in front of a dark archive of skill cards on lane shelves (core, docs, media, ops, web, principles, security). One card, code-review, leaves its shelf, passes through the gate and reaches a terminal where skills-gate suggest ranked it for the prompt. Footer: 148 skills banked, 389 tokens always loaded instead of 14,250, one gate." width="100%"></p>
+<p align="center"><img src="assets/banner.svg" alt="skills-gate: a lit stone archway stands in front of a dark archive of skill cards on lane shelves (core, docs, media, ops, web, principles, security). One card, code-review, leaves its shelf, passes through the gate and reaches a terminal where skills-gate suggest ranked it for the prompt. Footer: 158 skills banked, 840 tokens for the gate, one gate." width="100%"></p>
 
 <p align="center">
   <a href="https://github.com/T-Crypt/skills-gate/actions/workflows/test.yml"><img src="https://github.com/T-Crypt/skills-gate/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
@@ -10,26 +10,22 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a> &nbsp;·&nbsp; <a href="#how-it-works">How it works</a> &nbsp;·&nbsp; <a href="#what-it-does">What it does</a> &nbsp;·&nbsp; <a href="#the-marketplace-catalog">Marketplace</a> &nbsp;·&nbsp; <a href="#compared">Compared</a> &nbsp;·&nbsp; <a href="#commands">Commands</a> &nbsp;·&nbsp; <a href="#config">Config</a> &nbsp;·&nbsp; <a href="#layout">Layout</a>
+  <a href="#quick-start">Quick start</a> &nbsp;·&nbsp; <a href="#how-it-works">How it works</a> &nbsp;·&nbsp; <a href="#what-it-does">What it does</a> &nbsp;·&nbsp; <a href="#the-marketplace-catalog">Marketplace</a> &nbsp;·&nbsp; <a href="#compared">Compared</a> &nbsp;·&nbsp; <a href="#commands">Commands</a> &nbsp;·&nbsp; <a href="#phase-ii-technical-expertise-tools-and-knowledge">Phase II</a> &nbsp;·&nbsp; <a href="#config">Config</a> &nbsp;·&nbsp; <a href="#layout">Layout</a>
 </p>
 
 # skills-gate
 
-**One skill in front of all of them.** Coding agents load every skill folder they can see. Install a
-hundred skills and each session starts by paying for a hundred descriptions, while the agent picks
-from a menu too long to read. skills-gate moves every skill into a bank and leaves one skill in view:
-the gate. When you type a task, a prompt hook ranks the bank and names the two or three skills that
-fit. The agent pulls in a full playbook only when it needs one, and a nightly pass retires what
-nobody uses.
+**One skill in front of all of them.** Agents load every skill folder they can see. A hundred skills
+means a hundred descriptions in every session and a menu too long to use. skills-gate moves the bank
+behind one gate skill. A prompt hook ranks the bank and names the two or three skills that fit. The
+agent loads a playbook only when it needs one, and a nightly pass retires what nobody uses.
 
-Skills you install keep changing upstream, and an agent follows whatever the new version says. Every
-night skills-gate checks each skill's source, hands the diff to a model on your own machine, and
-applies the change only when that model passed it and nothing else looks off: no new host, no
-higher scan risk, no local edits in the way. Anything else waits in quarantine with its diff, and
-`rollback` undoes an update in one command.
+Upstream skills change, and an agent follows whatever the new version says. Every night skills-gate
+checks each source, sends the diff to a local model, and applies the change only when the model passes
+it and nothing else is off: no new host, no higher scan risk, no local edits. Anything else waits in
+quarantine with its diff. `rollback` undoes an update in one command.
 
-On the machine it was built on, 148 skills cost 14,250 tokens of listing in every session. Behind the
-gate they cost 389.
+Before the gate, 148 skills cost 14,250 tokens of listing in every session. Now 158 skills cost 840.
 
 One Python file, standard library only, a SQLite registry. No GUI, no daemon. The core needs no model
 and no GPU; the optional reviewer calls a local model server you already run (any OpenAI-compatible
@@ -58,18 +54,17 @@ skills-gate: banked skills that match this request. If one fits, load it with
 
 ## How it works
 
-<p align="center"><img src="assets/how-it-works.svg" alt="How skills-gate works. On every prompt: you type the task, the hook runs skills-gate suggest in about 79 ms on the CPU, BM25 ranks the bank and shows only matches above a bar, the agent loads a playbook with use or keeps it on with on, and the load is counted. Into the bank: skills.sh, gh skill, git URLs and folders pass an install scan; high findings block and remote installs need the user's yes; outdated, diff and update keep skills current. Every night at 04:17 tidy reads usage from Claude, Pi, OMP and Codex logs, holds referenced skills, switches off stale toggles and cools unused skills. A session pays 389 tokens for the gate instead of 14,250. Banks sync between machines through a private git remote." width="100%"></p>
+<p align="center"><img src="assets/how-it-works.svg" alt="How skills-gate works. On every prompt: you type the task, the hook runs skills-gate suggest in about 79 ms on the CPU, BM25 ranks the bank and shows only matches above a bar, the agent loads a playbook with use or keeps it on with on, and the load is counted. Into the bank: skills.sh, gh skill, git URLs and folders pass an install scan; high findings block and remote installs need the user's yes; outdated, diff and update keep skills current. Every night at 04:17 tidy reads usage from Claude, Pi, OMP and Codex logs, holds referenced skills, switches off stale toggles and cools unused skills. A session pays 840 tokens for the gate; listing 148 skills cost 14,250. Banks sync between machines through a private git remote." width="100%"></p>
 
 1. **You type the task.** In Claude Code the `UserPromptSubmit` hook passes the prompt to
    `skills-gate suggest --hook`. It answers in about 80 ms and prints nothing when no skill clears
    the bar, so most prompts cost nothing.
-2. **The bank gets ranked.** BM25 runs over each skill's name, description, lane and playbook
-   headings. A word that is rare among skill *names* counts extra, so "write a skill" finds
-   `skill-creator` even though nearly every description says "skill". Skills already on in the
-   project, and the always-on set, never get suggested twice.
-   For a multi-step task, `orchestrate` adds a capability layer: it reads the task's domain,
-   scenario, intent and deliverable, scores each skill's coverage and quality, resolves declared
-   dependencies and conflicts, and selects at most five. It abstains when the signal is weak.
+2. **The bank gets ranked.** BM25 ranks each skill by name, description, lane and playbook
+   headings. A word that is rare in skill names counts extra, so "write a skill" finds `skill-creator`
+   even though most descriptions say "skill". Skills already on in the project, and the always-on set,
+   are not suggested again. For a multi-step task, `orchestrate` adds a capability layer: domain,
+   scenario, intent and deliverable, then coverage, quality, dependencies and conflicts. It selects at
+   most five and abstains when the signal is weak.
 3. **The agent loads what fits.** `skills-gate use <name>` prints the playbook once and changes
    nothing on disk. `skills-gate on <name>` links it into the project for a run of work, and
    `--save` writes it to the project's `.skills-gate.json`. `task "<task>"` goes one step further:
@@ -85,8 +80,7 @@ skills-gate: banked skills that match this request. If one fits, load it with
    for you in quarantine.
 
 Harnesses without hooks still see the gate skill. Its body lists the lanes and their counts; `lane
-<name>` lists the names. Keeping names out of the body holds the gate to about 840 tokens when it
-is read, while the always-loaded listing stays at 389. Harnesses without a shell can use
+<name>` lists the names. The gate is 840 tokens, listing and body. Harnesses without a shell can use
 `skills-gate mcp`.
 
 **HADAL.** HADAL has no prompt hook to write, and it keeps its sessions in its own database, where `tidy`
@@ -101,22 +95,31 @@ HADAL (`HADAL_SRC` points at the checkout).
 **Composes an expert profile**
 - **One task, the right disciplines.** `orchestrate "<task>"` reads the task into a domain, a
   scenario, an intent, a deliverable and a set of required capabilities. It then composes a small
-  team from the bank: a specialist or two, a verification skill, a writer when the task needs a
+  team from the bank: up to three specialists, a verification skill, a writer when the task needs a
   report, and at most one workflow spine. The output names each skill and its load command; it does
   not print the playbooks.
-- **Precision first.** The selector uses capability coverage, not words alone. It filters by lane
+- **The selector filters before it ranks.** It uses capability coverage, not words alone. It filters by lane
   domain, requires a core claim for security work, drops near-duplicates, applies declared
   `requires:` and `conflicts:`, and abstains when no domain or scenario is clear. A dashboard task
   does not pull a malware analyst; "review this contract" does not pull a code reviewer.
-- **Named profiles, not permanent personas.** `profile list` shows 18 templates (Malware Reverse
-  Engineer, UI/UX Designer, Principal Software Engineer, QA and Verification Engineer, and more) and
-  how much of each the current bank can cover. `profile show <name>` composes one on demand.
+- **Named profiles, not permanent personas.** `profile list` shows 33 templates (Malware Reverse
+  Engineer, Application Security Engineer, PCB Design Engineer, Firmware Reverse Engineer, UI/UX
+  Designer, and more) and how much of each the current bank can cover. `profile show <name>` composes
+  one on demand.
 - **Capability metadata.** `capability list`, `show`, `set` and `clear` inspect or override the
   capabilities inferred from a skill's name, description, headings, tags and front matter. A skill
   can declare `capabilities:`, `requires:` and `conflicts:` in its SKILL.md.
-- **Measured overhead.** On the 158-skill reference bank a profile is about 370 to 750 tokens, and
-  the budget caps it at 1,400. Composition takes about 200 to 300 ms after the capability index is
-  built; the optional local rerank is off by default and falls back on any error.
+- **Tools and observed results.** A profile names the tools for its core capabilities, with a PATH
+  check and install hint. `tools plan` repeats the list for any task. For GUI work,
+  `computer-use plan` selects the interface and `computer-use verify` checks before and after files, a
+  state dump and the expected result before the agent claims success.
+- **Knowledge with provenance.** `know` stores chip pinouts, protocol notes and measured facts with
+  source, date, version, hardware revision, confidence and evidence. `curated` adds verified upstream
+  references. Only a reviewed `promote` turns a note into a skill draft.
+- **Measured overhead.** On the live 158-skill bank a profile averages 450 tokens, and the budget caps
+  it at 1,400. A warm profile takes about 30 ms; the first run after a bank change rebuilds the
+  capability index and takes longer. The optional local rerank is off by default and falls back on any
+  error.
 - **Three loading levels.** L0 is names and load commands. L1 adds the selected description. L2 adds
   the procedures and the full playbook is still only read with `use`. `--level` picks one; the
   profile budget never drops a selected skill, only detail.
@@ -126,7 +129,7 @@ HADAL (`HADAL_SRC` points at the checkout).
 
 **Provisions from a task**
 - **One command to a working setup.** `task "<task>"` composes the profile, lists the bank skills and
-  the market entries that fill a gap, and waits for a yes before it installs, deploys, writes
+  the market entries that fill a gap, and waits for a yes. Then it installs, deploys, writes
   `.skills-gate.json` and records the action. `--dry-run` shows the same plan without changing
   anything. Market matches are narrowed to the first gap, so a malware prompt does not offer a
   generic "investigate" skill.
@@ -144,10 +147,10 @@ HADAL (`HADAL_SRC` points at the checkout).
 **Finds the right skill**
 - **Prompt-time suggestions.** `suggest` ranks the bank for a task; `suggest --hook` reads Claude
   Code's hook payload and never blocks or fails a prompt. The hook stays quiet on the harness's own
-  messages (a leading `[`), never re-names a skill the prompt already names, and composes a profile
+  messages (a leading `[`) and never re-names a skill the prompt already names. It composes a profile
   only from corroborated domain evidence: one `ui` or `browser` token does not become an expert
   profile. `hook --write` and `hook --remove` edit `~/.claude/settings.json` and keep a backup.
-- **Measured, not guessed.** `bench cases.jsonl` scores the ranker on your own prompts: recall@1,
+- **A benchmark on your prompts.** `bench cases.jsonl` scores the ranker: recall@1,
   recall@k, MRR, and how often a suggestion fires and is right. On 28 real prompts against a
   148-skill bank: recall@3 0.93, and 25 of 26 fired suggestions named a correct skill. That bench
   also tuned the defaults, so treat the numbers as a ceiling until you run your own.
@@ -166,7 +169,7 @@ HADAL (`HADAL_SRC` points at the checkout).
   suggestion hit rate, and what the trust layer did in the window: blocked calls, approvals, holds.
 
 **Installs carefully**
-- **A marketplace you can trust offline.** A local catalog of every skill skills.sh lists (20,000 on
+- **A local marketplace catalog.** It holds every skill skills.sh lists (20,000 on
   the day this shipped), refreshed nightly and validated skill by skill before search offers it. See
   [the marketplace catalog](#the-marketplace-catalog). `search --market --live` asks skills.sh and
   `gh skill search` directly, merges and caches the answers for a day.
@@ -211,8 +214,8 @@ HADAL (`HADAL_SRC` points at the checkout).
 - **Egress needs your yes.** Every bank skill is scanned for the hosts it would dial. The default
   policy is `deny`: a skill that calls an external host is held at install, and `use` prints a
   warning telling the agent not to run its network commands until you approve (`skills-gate net`,
-  `skills-gate net allow <skill> [host]`). Local and tailnet addresses never count, and XML
-  namespace URIs (OOXML, W3C, Dublin Core) are recognized as identifiers, not call targets.
+  `skills-gate net allow <skill> [host]`). Local and tailnet addresses never count. XML namespace
+  URIs (OOXML, W3C, Dublin Core) are identifiers, not call targets.
 - **Quarantine first.** A new or updated skill is vetted in `quarantine/`: install scan, egress
   against your approvals, then an optional local-model reviewer. Nothing reaches the bank while a
   block stands; `quarantine release <entry>` after you read the report.
@@ -233,17 +236,17 @@ HADAL (`HADAL_SRC` points at the checkout).
 
 **Learns from your work**
 - **Workflows you repeat become skill drafts.** Once a week the tidy mines the last 14 days of
-  session logs from every harness and every project on the machine, the same tool-call arguments
-  usage counting reads, never message text. Each shell call becomes a command shape (program,
-  subcommands, flags; paths and values dropped), and shapes that run together in 5 sessions across
-  2 projects become one candidate workflow. Shell built-ins, ad-hoc `python3 -c` scripts and git
+  session logs from every harness and every project on the machine. It reads the same tool-call
+  arguments as usage counting, never message text. Each shell call becomes a command shape (program,
+  subcommands, flags; paths and values dropped). Shapes that run together in 5 sessions across 2
+  projects become one candidate workflow. Shell built-ins, ad-hoc `python3 -c` scripts and git
   plumbing are not workflows on their own. A candidate a bank skill already covers is shown as
   covered and never drafted.
 - **Drafts, not installs.** Up to 3 drafts a week land in `~/.skills-gate/drafts`, with secrets
   redacted (tokens, `*_TOKEN=` values, auth headers, URL credentials). Set `distill.draft_cmd` to
   the bundled `skills-gate-draft` and a local model (llama-swap `agent` by default) writes the
   playbook: steps, why each runs, how to tell it worked. Without it, or when the model is down,
-  you get a plain template. `distill show NAME` to read one, edit it in place, then
+  you get a plain template. `distill show NAME` reads one; edit it in place. Then run
   `distill accept NAME [--lane L]` (full vetting, then the bank, then your other machines on the
   next sync) or `distill reject NAME` (never proposed again, on any peer).
 - **By hand.** `skills-gate distill --dry-run` lists what recurs and what already covers it;
@@ -275,9 +278,9 @@ HADAL (`HADAL_SRC` points at the checkout).
   Goose, Kiro, Qwen, Trae, Amp, Antigravity, Droid, Continue, Crush and more), with what is
   installed and what is gated; `--all` shows the rest. `agents add cursor` gates one more. The
   folders added in 0.5 come from skills-manager's adapter table.
-- **MCP.** `skills-gate mcp` serves `skills_suggest`, `skills_orchestrate`, `skills_profile`,
-  `skills_capability`, `skills_use`, `skills_search`, `skills_lane`, `skills_show`, `skills_on` and
-  `skills_off` over stdio. Skip it in harnesses with a shell: the CLI costs no context until called.
+- **MCP.** `skills-gate mcp` serves suggest, orchestrate, profile, capability, use, search, lane,
+  show, on, off, task, provision, context, preview, workspace and computer-use over stdio. Skip it in
+  harnesses with a shell: the CLI costs no context until called.
 
 ## The marketplace catalog
 
@@ -401,7 +404,10 @@ electronics, embedded systems, hardware reverse engineering, systems engineering
 taxonomy and the tool registry load only when a command needs them; the gate skill is unchanged.
 
 A profile now carries an execution sequence, the required and optional skills, the proof its discipline
-needs, and the tools that can do the work:
+needs from a verification profile, and the tools that can do the work. `tools` checks with PATH only and
+never installs. `know` keeps a secret scan on every note. `curated` holds 16 verified references; only
+the Trail of Bits skills collection installs, and only after `--yes` and normal vetting. `computer-use`
+selects an interface and checks evidence; it does not drive the GUI.
 
 ```bash
 skills-gate orchestrate "reverse engineer this embedded network device firmware"
@@ -449,9 +455,6 @@ to leave it alone.
   "suggest": {"limit": 3, "min_score": 7.0, "ratio": 0.55},
   "orchestrate": {"max_skills": 5, "min_coverage": 0.60, "budget": 24000, "profile_tokens": 1400,
                   "rerank": "off", "endpoint": "http://127.0.0.1:8080/v1", "model": ""},
-  "context_budget": 2000,
-  "task_cold_days": 30,
-  "auto_pin": {"enabled": true, "uses": 5, "projects": 2, "days": 30},
   "trust": {"egress": "deny", "allow_hosts": [], "review_cmd": "", "review_timeout": 600,
             "review_pending": "block", "nightly_review": 20},
   "distill": {"days": 14, "every_days": 7, "min_sessions": 5, "min_projects": 2, "max_drafts": 3,
@@ -494,7 +497,7 @@ argument and runs at most once per tidy.
 ~/.skills-gate/
   config.json        harness folders, always-on skills, sources, thresholds
   gate.db            registry: skills, lanes, usage, toggles, references, presets, events,
-                     capabilities (skill_caps, skill_edges), the catalog
+                     capabilities, tools, knowledge, the catalog
   bank/<skill>/      every skill (copies, or links to their source)
   cold/<skill>/      removed, pruned and replaced skills; <skill>.pre-update-* copies feed `rollback`
   gated/             what `gate` moved, for `ungate`
@@ -511,8 +514,9 @@ Set `SKILLS_GATE_HOME` to keep it somewhere else.
 
 Everything stays on your machine except what you ask for: `market refresh` downloads the skills.sh
 sitemaps and reads public repos from GitHub (no query of yours leaves), `search --market --live`
-sends the query to skills.sh and GitHub, `add`, `outdated` and the nightly update check talk to the git hosts your skills came from, and `push` sends
-your bank to the remote you set. Use a private repo for that remote.
+sends the query to skills.sh and GitHub, `add`, `outdated` and the nightly update check talk to the
+git hosts your skills came from, and `push` sends your bank to the remote you set. Use a private repo
+for that remote. `tools check`, `know` and `bench --technical` stay local.
 
 ## Tests
 
@@ -520,8 +524,9 @@ your bank to the remote you set. Use a private repo for that remote.
 python3 -m unittest discover -s tests
 ```
 
-115 end-to-end tests run every command in a throwaway home with fake harness folders, local git
-repos as upstreams, a bare repo as the sync remote, and a faked GitHub for the catalog. CI runs them on Python 3.9 and 3.13.
+115 end-to-end tests run the CLI in a throwaway home with fake harness folders, local git repos as
+upstreams, a bare repo as the sync remote, and a faked GitHub for the catalog. CI runs them on Python
+3.9 and 3.13.
 
 ## License
 
