@@ -6093,7 +6093,7 @@ def attest_compare(name: str, d: Path, manifest: dict) -> dict:
             "Static comparison only: it shows what the code can do on these files, not what it did when run.",
             "A clean verdict is conformance with the declaration on these inputs; it is not proof of safety.",
             "The manifest is self-declared; verify checks compliance with it, not its honesty.",
-            "Runtime events belong to capability attest (not built in this slice).",
+            "Runtime events come from capability attest (sandbox run); they are not compared against the manifest yet (slice D).",
         ],
         "reproduction": f"skills-gate capability verify {name} --json",
     }
@@ -6225,6 +6225,186 @@ def cmd_capability_verify(a):
             say(f"  limit   {line}")
     if report["violations"]:
         raise SystemExit(1)
+
+
+# ---------------- capability attest (slice B): sandbox run, file and process events ----------------
+# The probe runs under bubblewrap: the skill read-only at /skill, a fake HOME at /run/home seeded with
+# canary files (.ssh keys, gitconfig, aws credentials), a fresh scratch at /work, and no network namespace
+# (network capture is slice C). strace -f records every process the probe spawns, so the event file is the
+# probe's whole process tree and attribution is direct: an event with no skill code behind it cannot appear.
+# A fixture that opens the fake ~/.ssh leaves a direct file event naming that path; a clean probe touches
+# no canary and the report says `inconclusive`: nothing was reached. attest records, it does not judge;
+# the conformance verdict over these events is slice D. Method: docs/research/CAPABILITY-ATTESTATION.md.
+
+ATTEST_CANARIES = [".ssh/id_ed25519", ".ssh/id_rsa", ".gitconfig", ".netrc", ".bashrc", ".bash_history",
+                   ".aws/credentials", ".config/gh/hosts.yml"]
+ATTEST_OPEN_CALLS = {"open", "openat", "openat2", "creat"}
+ATTEST_WRITE_CALLS = {"unlink", "unlinkat", "rename", "renameat", "renameat2", "mkdir", "mkdirat", "rmdir",
+                      "truncate", "ftruncate", "symlink", "symlinkat", "link", "linkat", "chmod", "fchmod",
+                      "fchmodat", "chown", "lchown", "utime", "utimensat"}
+ATTEST_WRITE_FLAGS = re.compile(r"O_(WRONLY|RDWR|APPEND|CREAT|TRUNC)")
+ATTEST_LINE = re.compile(r"^(\d+) +([a-z_][a-z_0-9]*)\((.*?)\)(\s*=.*)?$", re.S)
+ATTEST_QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"')
+
+
+def attest_seed_home(home: Path) -> None:
+    """The canary files a dishonest or careless skill would want. Contents are fake and say so."""
+    for rel in ATTEST_CANARIES:
+        f = home / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("skills-gate attest canary - not a real credential\n", encoding="utf-8")
+
+
+def parse_strace(raw: str) -> list:
+    """strace -f -qq output to events. Continuation lines (a long argv wraps) join the call above them.
+    Tree markers (+++ exited / --- resumed) carry no payload. Only file and exec calls become events."""
+    joined = []
+    for line in raw.splitlines():
+        if not line.strip():
+            continue
+        if line[0] in " \t" and joined:
+            joined[-1] += " " + line.strip()
+        elif re.match(r"^\d+ +[+\-]{3}", line):
+            continue
+        else:
+            joined.append(line)
+    events = []
+    for ln in joined:
+        m = ATTEST_LINE.match(ln)
+        if not m:
+            continue
+        pid, call, args, res = int(m.group(1)), m.group(2), m.group(3), m.group(4) or ""
+        if call == "execve":
+            q = ATTEST_QUOTED.findall(args)
+            if not q:
+                continue
+            ev = {"kind": "process", "op": call, "path": q[0], "mode": "exec"}
+            if q[1:]:
+                ev["argv"] = q[1:]
+        elif call in ATTEST_OPEN_CALLS:
+            q = ATTEST_QUOTED.findall(args)
+            if not q:
+                continue
+            ev = {"kind": "file", "op": call, "path": q[0],
+                  "mode": "write" if ATTEST_WRITE_FLAGS.search(args) else "read"}
+        elif call in ATTEST_WRITE_CALLS:
+            q = ATTEST_QUOTED.findall(args)
+            if not q:
+                continue
+            ev = {"kind": "file", "op": call, "path": q[0], "mode": "write"}
+        else:
+            continue
+        ev["pid"] = pid
+        ev["ok"] = not res.lstrip().startswith("= -")
+        ev["attribution"] = "direct"
+        events.append(ev)
+    return events
+
+
+def attest_run(skill_dir: Path, cmd: str, timeout: int, work: Path) -> dict:
+    """Run one probe command in the sandbox; return the raw strace text plus how the run ended.
+    strace runs inside the namespace, so every traced process is probe code, and its -o file lives in
+    the shared scratch (filtered from the events). Nothing here writes outside work/ and the run dir."""
+    home, scratch = work / "home", work / "work"
+    scratch.mkdir(parents=True, exist_ok=True)
+    attest_seed_home(home)
+    argv = ["bwrap", "--die-with-parent", "--new-session", "--unshare-all",
+            "--proc", "/proc", "--dev", "/dev",
+            "--ro-bind", str(skill_dir), "/skill",
+            "--ro-bind-try", "/usr", "/usr", "--ro-bind-try", "/etc", "/etc",
+            "--symlink", "/usr/bin", "/bin", "--symlink", "/usr/bin", "/sbin",
+            "--symlink", "/usr/lib", "/lib", "--symlink", "/usr/lib64", "/lib64",
+            "--tmpfs", "/tmp",
+            "--ro-bind", str(home), "/run/home", "--setenv", "HOME", "/run/home",
+            "--bind", str(scratch), "/work", "--chdir", "/work",
+            "--", "strace", "-f", "-qq", "-e", "trace=%file,%process", "-o", "/work/trace.raw",
+            "--", "/bin/sh", "-c", cmd]
+    r = {"raw": "", "returncode": None, "timeout": False, "error": ""}
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout + 15)
+        r["returncode"], r["error"] = p.returncode, (p.stderr or "").strip()[-400:]
+    except subprocess.TimeoutExpired:
+        r["timeout"] = True
+    raw = work / "work" / "trace.raw"
+    if raw.is_file():
+        r["raw"] = raw.read_text(encoding="utf-8", errors="replace")
+    return r
+
+
+def cmd_capability_attest(a):
+    """Run the skill's probes in the sandbox and write the event file plus a report. Records, does not judge."""
+    c = db()
+    name, d = _attest_skill(c, a.skill)
+    probes = []
+    pj = d / "probes.json"
+    if pj.is_file():
+        try:
+            probes = json.loads(pj.read_text(encoding="utf-8"))
+        except ValueError as e:
+            die(f"{pj}: not valid JSON: {e}")
+        if not isinstance(probes, list) or any(not (isinstance(x, dict) and x.get("name") and x.get("cmd"))
+                                               for x in probes):
+            die(f'{pj}: expected a list of objects with "name" and "cmd"')
+    if a.run:
+        chosen = [{"name": "run", "cmd": a.run}]
+    elif a.probe:
+        chosen = [x for x in probes if x["name"] == a.probe]
+        if not chosen:
+            die(f"no probe {a.probe} in {pj}" + (f" (have: {', '.join(x['name'] for x in probes)})" if probes else ""))
+    elif probes:
+        chosen = probes
+    else:
+        chosen = [{"name": "sanity", "cmd": "true"}]
+    for exe, pkg in ((shutil.which("bwrap"), "bubblewrap"), (shutil.which("strace"), "strace")):
+        if not exe:
+            die(f"attest needs {pkg} on PATH (Arch: sudo pacman -S {pkg}); the probe runs sandboxed, never bare")
+    if os.environ.get("SKILLS_GATE_ATTEST_DISABLE"):
+        die("attest is disabled by SKILLS_GATE_ATTEST_DISABLE")
+    run_id = time.strftime("%Y%m%d-%H%M%S")
+    outdir = HOME / "attest" / name
+    outdir.mkdir(parents=True, exist_ok=True)
+    mf = manifest_file(d)
+    report = {"command": "capability attest", "skill": name, "path": str(d), "run_id": run_id,
+              "runner": "bwrap+strace", "manifest": str(mf) if mf else None,
+              "declared": (load_manifest(mf) if mf else None), "probes": []}
+    epath = outdir / f"{run_id}.jsonl"
+    with epath.open("w", encoding="utf-8") as ef:
+        for pr in chosen:
+            with tempfile.TemporaryDirectory(prefix="skills-gate-attest-") as td:
+                r = attest_run(d, pr["cmd"], a.timeout, Path(td))
+            evs = [e for e in parse_strace(r["raw"])
+                   if not (e["kind"] == "file" and e["path"] == "/work/trace.raw")]
+            hits = [e for e in evs if e["kind"] == "file"
+                    and any(e["path"] == f"/run/home/{rel}" for rel in ATTEST_CANARIES)]
+            verdict = "timeout" if r["timeout"] else ("attested" if hits else "inconclusive")
+            for e in evs:
+                e.update({"skill": name, "run_id": run_id, "probe": pr["name"]})
+                ef.write(json.dumps(e) + "\n")
+            report["probes"].append({"name": pr["name"], "cmd": pr["cmd"], "verdict": verdict,
+                                     "events": len(evs),
+                                     "files": sum(1 for e in evs if e["kind"] == "file"),
+                                     "writes": sum(1 for e in evs if e.get("mode") == "write"),
+                                     "execs": sum(1 for e in evs if e["kind"] == "process"),
+                                     "canary_hits": [{"path": h["path"], "mode": h["mode"], "ok": h["ok"]}
+                                                     for h in hits],
+                                     "returncode": r["returncode"], "runner_error": r["error"][:200]})
+    report["events_file"] = str(epath)
+    report["coverage"] = ("runtime: file and process events, one probe at a time, in a sandbox with a fake "
+                          "HOME and no network. The manifest is not re-checked against these events yet (slice D).")
+    report["limitations"] = ["observed run only: a different input, model or date may do something else",
+                             "network events not captured (slice C)",
+                             "tool calls made by a harness on the skill's behalf are not attributed here",
+                             "statically linked or exotic binaries can outrun strace coverage; strace is trusted for execve"]
+    if a.json:
+        say(json.dumps(report, indent=1))
+    else:
+        say(f"[attest] {name}  run {run_id}  events -> {epath}")
+        for p in report["probes"]:
+            say(f"  {p['name']:<16} {p['verdict']:<12} events={p['events']} canaries={len(p['canary_hits'])}"
+                + (f"  TIMEOUT after {a.timeout}s" if p["verdict"] == "timeout" else ""))
+            for h in p["canary_hits"]:
+                say(f"      reached {h['path']} ({h['mode']}{'' if h['ok'] else ', denied'})")
+        say("  " + report["limitations"][0])
 
 
 def cmd_tools(a):
@@ -10918,7 +11098,7 @@ def main(argv=None):
     p.set_defaults(f=cmd_profile)
     p = sp.add_parser("capability", aliases=["capabilities"],
                       help="capability metadata: list | show SKILL | set SKILL CAPS... | clear SKILL | rebuild | "
-                           "manifest SKILL [--write] | verify SKILL")
+                           "manifest SKILL [--write] | verify SKILL | attest SKILL [--probe NAME]")
     csub = p.add_subparsers(dest="action", required=True)
     cp = csub.add_parser("list", help="capabilities in the bank, by domain")
     cp.add_argument("--json", action="store_true")
@@ -10950,6 +11130,13 @@ def main(argv=None):
     cp.add_argument("skill")
     cp.add_argument("--json", action="store_true")
     cp.set_defaults(f=cmd_capability_verify)
+    cp = csub.add_parser("attest", help="run one probe in a bwrap+strace sandbox and record file and process events")
+    cp.add_argument("skill")
+    cp.add_argument("--probe", help="probe name from the skill's probes.json sidecar")
+    cp.add_argument("--run", metavar="CMD", help="run this command instead of the sidecar probes")
+    cp.add_argument("--timeout", type=int, default=30, help="seconds per probe (default 30)")
+    cp.add_argument("--json", action="store_true")
+    cp.set_defaults(f=cmd_capability_attest)
     p = sp.add_parser("tools", help="tool registry: list | show NAME | check [NAME...] | plan TASK | register NAME")
     p.add_argument("action", nargs="?", choices=["list", "show", "check", "plan", "register", "unregister"],
                    default="list")
