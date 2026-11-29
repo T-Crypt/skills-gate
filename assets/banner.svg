@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" width="1280" height="400" role="img" aria-labelledby="t d">
 <title id="t">skills-gate: one skill in front of all of them</title>
-<desc id="d">A lit stone archway stands in front of a dark archive of skill cards sorted onto lane shelves: core, docs, media, ops, web, security, principles. One card, code-review, leaves its shelf, passes through the gate and reaches a terminal where skills-gate suggest ranked it for the prompt. A footer reads 148 skills banked, 389 tokens always loaded instead of 14,250, one gate.</desc>
+<desc id="d">A lit stone archway stands in front of a dark archive of skill cards sorted onto lane shelves: core, docs, media, ops, web, security, principles. One card, code-review, leaves its shelf, passes through the gate and reaches a terminal where skills-gate suggest ranked it for the prompt. A footer reads 158 skills banked, 840 tokens for the gate, one gate.</desc>
 <defs>
   <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#05090f"/><stop offset=".65" stop-color="#0a1422"/><stop offset="1" stop-color="#0e1c2e"/></linearGradient>
   <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c1726"/><stop offset="1" stop-color="#05090f"/></linearGradient>
@@ -377,6 +377,6 @@
 <text x="72" y="304" class="m" font-size="12.5" fill="#c9d6e3" xml:space="preserve"><tspan fill="#7ee8ac">$</tspan> skills-gate use code-review</text>
 <rect class="hit" x="68" y="241" width="466" height="21" rx="4" fill="#7ad4f2" opacity=".0" fill-opacity=".09" stroke="#7ad4f2" stroke-opacity=".35"/>
 <rect class="blink" x="300" y="294" width="8" height="14" fill="#7ad4f2"/>
-<text x="56" y="384" class="m" font-size="12" letter-spacing="1" fill="#8ba0b8"><tspan fill="#7ad4f2">148</tspan> skills banked   ·   <tspan fill="#7ee8ac">389</tspan> tokens always loaded (was <tspan fill="#ff8f8f">14,250</tspan>)   ·   <tspan fill="#e8b56f">1</tspan> gate</text>
+<text x="56" y="384" class="m" font-size="12" letter-spacing="1" fill="#8ba0b8"><tspan fill="#7ad4f2">158</tspan> skills banked   ·   <tspan fill="#7ee8ac">840</tspan> tokens for the gate   ·   <tspan fill="#e8b56f">1</tspan> gate</text>
 <text x="1262" y="384" text-anchor="end" class="m" font-size="12" letter-spacing="1" fill="#5d728b">python 3.9+ · stdlib only · MIT</text>
 </svg>
