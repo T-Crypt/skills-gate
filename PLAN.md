@@ -261,3 +261,25 @@ additive; `CAPS_VERSION` forces a rebuild when inference changes.
 
 Check: `python3 -m unittest discover -s tests` (100 tests, 100 pass). The HADAL harness test also
 passes: `node --test harness/hadal/skills-gate.test.ts`.
+
+## Phase 7: capability attestation (0.10 line, started 2026-11-29)
+
+Method: `docs/research/CAPABILITY-ATTESTATION.md` (five slices, one check each). A conformant report
+is conformance on the tested files and inputs, never a safety badge; every report carries coverage
+and limitations.
+
+- Slice A (done, PR #9): `capability manifest` writes and checks a `capability.yaml` sidecar;
+  `capability verify` compares it against scan and egress findings. The check test fails a fixture
+  that declares `egress: false` while its script calls an external host, naming that host.
+- Slice B (code in, first live run needs `strace` on the host): `capability attest` runs one probe
+  under bwrap plus strace: skill read-only at /skill, a fake HOME seeded with credential canaries,
+  fresh scratch, no network namespace. Events land in a JSONL file with direct attribution (strace
+  traces only the probe tree). The check: a fixture reading the fake `~/.ssh` produces a direct file
+  event naming that path; a clean probe produces no canary event and reads `inconclusive`.
+- Slice C: deny-by-default network with a recording resolver; DNS and connect events attributed.
+- Slice D: the rules table over static plus runtime events, verdicts, the SEF record beside the skill.
+- Slice E: install and update call `verify` (and `attest` where configured); `non_conformant`
+  quarantines; release with `--allow`.
+
+Check per slice in the RFC section 9. Slice B tests: parser tests always run; sandbox end-to-end
+tests skip when bwrap or strace is missing and run in CI where the tools exist.
