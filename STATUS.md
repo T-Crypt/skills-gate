@@ -60,6 +60,18 @@ Live bank after rebuild:
   repo. The gate template is unchanged from Phase I.
 - Test suite: 115 tests pass in 186 s.
 
+## Capability attestation slice A, 2026-11-29
+
+`capability manifest` and `capability verify` are in: the `capability.yaml`/`.json` sidecar, a subset parser with
+no new dependencies, hygiene checks, and a static comparison of declared permissions against scan and egress
+findings. `verify` prints a report with verdict, violations, coverage and limitations, `--json`, exit 0
+conformant, 1 non-conformant, 2 no manifest; a clean verdict is conformance, never a safety badge. The RFC
+check is a test: a fixture declaring `egress: false` that calls an external host fails with that host named
+(`tests/test_attest.py`, 12 tests). `manifest --write` seeds a deny-everything starter with static findings as
+comments; `--dry-run`, `--force` and the refuse-with-path pattern apply. Method:
+`docs/research/CAPABILITY-ATTESTATION.md`. Slices B-E (container capture, network, SEF record, install
+integration) are not built.
+
 ## Future work, not pending
 
 - The computer-use contract does not drive a GUI. It selects the interface and verifies evidence; the
