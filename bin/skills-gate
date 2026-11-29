@@ -735,7 +735,8 @@ DELIVERABLES = {
               ["video-production", "video-editing", "motion-graphics", "audio-production"]),
     "dashboard": ("Dashboard or visualization", r"\b(dashboard|visualization|chart|graph|metrics view)\b",
                   ["data-visualization", "ui-ux", "frontend-engineering", "accessibility"]),
-    "design": ("Design artifact", r"\b(design|mockup|wireframe|prototype|design system|landing page|website|page)\b",
+    "design": ("Design artifact", r"\b(mockup|wireframe|prototype|design system|landing page|website|page|"
+                            r"visual design|ui design|design brief)\b",
                ["ui-ux", "visual-design", "prototyping"]),
     "test-suite": ("Test suite", r"\b(test suite|tests|coverage|regression suite)\b",
                    ["testing", "test-planning", "qa"]),
@@ -2008,9 +2009,17 @@ def _match_keywords(text: str, keywords) -> list[str]:
     return [kw for kw in keywords if _kw_rx(kw).search(text)]
 
 
+def _domain_kw_weight(kw: str) -> float:
+    """A phrase or a long word is specific. A short generic token (ui, ux, css, api) is not: one of those alone
+    must not establish a domain and then cascade into an intent and an expert profile."""
+    letters = kw.replace(" ", "")
+    if " " in kw or len(letters) >= 9:
+        return 1.8
+    return 0.9 if len(letters) <= 3 else 1.4
+
+
 def _domain_rows(text: str) -> list[dict]:
-    """Domain hits. A curated domain keyword is a deliberate signal, so any one counts, with more weight for a
-    phrase or a long word."""
+    """Domain hits. `firm` needs corroboration: a phrase, two keywords, or one keyword said twice."""
     out = []
     for did, d in DOMAINS.items():
         score, hits = 0.0, []
@@ -2018,9 +2027,10 @@ def _domain_rows(text: str) -> list[dict]:
             n = len(_kw_rx(kw).findall(text))
             if n:
                 hits.append(kw)
-                score += (1.8 if (" " in kw or len(kw) >= 9) else 1.4) * min(2, n)
+                score += _domain_kw_weight(kw) * min(2, n)
         if score >= 1.4:
-            out.append({"id": did, "label": d["label"], "score": round(score, 2), "hits": hits[:8]})
+            out.append({"id": did, "label": d["label"], "score": round(score, 2), "hits": hits[:8],
+                        "firm": score >= 2.0})
     return sorted(out, key=lambda x: (-x["score"], x["id"]))
 
 
@@ -2070,7 +2080,8 @@ def analyze_task(prompt: str, cfg: dict | None = None) -> dict:
         if did in DELIVERABLES and did not in known_deliverables:
             deliverable_rows.append({"id": did, "label": DELIVERABLES[did][0], "hits": 1, "from": s["id"]})
             known_deliverables.add(did)
-    domain_ids = {d["id"] for d in domains}
+    firm_domains = [d for d in domains if d.get("firm")]
+    firm_ids = {d["id"] for d in firm_domains}
     intent_ids = {i["id"] for i in intent_rows}
     req: dict[str, dict] = {}
 
@@ -2099,14 +2110,14 @@ def analyze_task(prompt: str, cfg: dict | None = None) -> dict:
                            if c in CAPABILITIES}
     for i in intent_rows:
         cap_domains = {CAPABILITIES[c][1] for c in INTENTS[i["id"]][2] if c in CAPABILITIES}
-        if cap_domains & (domain_ids | scenario_domain_ids):
+        if cap_domains & (firm_ids | scenario_domain_ids):
             for cap in INTENTS[i["id"]][2]:
                 need(cap, 0.7, f"intent:{i['id']}")
     for d in deliverable_rows:
         for cap in DELIVERABLES[d["id"]][2]:
             need(cap, 0.8, f"deliverable:{d['id']}")
-    # the domain spine fills gaps when no single skill names the capability
-    for d in domains:
+    # the domain spine fills gaps when no single skill names the capability; one weak keyword does not
+    for d in firm_domains:
         for cap in DOMAINS[d["id"]]["caps"]:
             need(cap, 0.35 + min(0.25, d["score"] / 10.0), f"domain:{d['id']}")
 
@@ -2116,7 +2127,7 @@ def analyze_task(prompt: str, cfg: dict | None = None) -> dict:
     deliverable_hints = {pid for d in deliverable_rows for pid in DELIVERABLE_PROFILES.get(d["id"], [])}
     for pid, p in PROFILE_TEMPLATES.items():
         score = 0.0
-        score += 0.55 * sum(1 for d in p["domains"] if d in domain_ids)
+        score += 0.55 * sum(1 for d in p["domains"] if d in firm_ids)
         score += 0.55 * sum(1 for cap in p["caps"] if cap in req and req[cap]["weight"] >= 0.7)
         score += 0.25 * sum(1 for i in p["intents"] if i in intent_ids)
         if pid in hints:
@@ -2152,12 +2163,13 @@ def analyze_task(prompt: str, cfg: dict | None = None) -> dict:
                 if c in CAPABILITIES}
     primary = sorted(primary, key=lambda d: (-mass.get(d, 0.0), d))[:6]
 
+    # a domain row is a real signal even when it is weak; `firm` decides whether it may shape a profile
     strong = bool(domains) or any(s["score"] >= 1.7 or SCENARIO_PRIORITY.get(s["id"], 2) >= 3
                                   for s in scenarios)
     core = [v for v in req.values() if v["weight"] >= 0.8]
     confidence = 0.0
     if strong:
-        confidence += min(0.45, (domains[0]["score"] / 5.0) if domains else 0.0)
+        confidence += min(0.45, (firm_domains[0]["score"] / 5.0) if firm_domains else 0.0)
         confidence += min(0.20, len(scenarios) * 0.10)
         confidence += 0.10 if any(SCENARIO_PRIORITY.get(s["id"], 2) >= 3 for s in scenarios) else 0.0
         confidence += min(0.15, len(core) * 0.02)
@@ -2180,10 +2192,10 @@ def analyze_task(prompt: str, cfg: dict | None = None) -> dict:
     safety = list(dict.fromkeys(safety))[:5]
 
     complexity = "medium"
-    if len(domains) >= 2 or len(scenarios) >= 2 or len(words) > 60 or re.search(
+    if len(firm_domains) >= 2 or len(scenarios) >= 2 or re.search(
             r"\b(production|enterprise|end to end|distributed|migration|across|system wide|high availability)\b", text):
         complexity = "high"
-    elif len(words) <= 8 and len(domains) <= 1 and not scenarios and (not domains or domains[0]["score"] < 2.0):
+    elif len(words) <= 8 and not firm_domains and not scenarios:
         complexity = "low"
 
     return {
@@ -2208,7 +2220,8 @@ def analysis_from_profile(pid: str) -> dict:
             verification.append(VERIFY_CAPS[cap])
     query = " ".join([p["label"], p["summary"]] + [cap_label(c) for c in p["caps"]])
     return {"prompt": p["label"], "query": query,
-            "domains": [{"id": d, "label": DOMAINS[d]["label"], "score": 2.0, "hits": []} for d in p["domains"]],
+            "domains": [{"id": d, "label": DOMAINS[d]["label"], "score": 2.0, "hits": [], "firm": True}
+                        for d in p["domains"]],
             "scenarios": [], "intents": [{"id": i, "label": INTENTS[i][0], "hits": 1} for i in p["intents"]
                                           if i in INTENTS],
             "deliverables": [], "profiles": [{"id": pid, "label": p["label"], "score": 5.0}],
@@ -2234,7 +2247,8 @@ def merge_profile(analysis: dict, pid: str):
     ids = {d["id"] for d in analysis["domains"]}
     for did in p["domains"]:
         if did not in ids:
-            analysis["domains"].append({"id": did, "label": DOMAINS[did]["label"], "score": 2.0, "hits": []})
+            analysis["domains"].append({"id": did, "label": DOMAINS[did]["label"], "score": 2.0, "hits": [],
+                                        "firm": True})
     primary = list(analysis.get("primary_domains") or [])
     for did in p["domains"]:
         if did not in primary:
@@ -4131,34 +4145,49 @@ def cmd_suggest(a):
         say("no confident match" + (f" (best: {hits[0][1]['name']} {hits[0][0]}; --all shows it)" if hits else ""))
 
 
+def named_skills(rows, prompt: str) -> set[str]:
+    """The skill names the prompt itself mentions. A name that is already in the prompt needs no suggestion:
+    the user either knows it or is talking about it, and ranking it again is how a complaint about a skill pulls
+    that skill back in."""
+    text = " " + " ".join(WORD.findall(_norm_text(prompt))) + " "
+    out = set()
+    for r in rows:
+        parts = [p for p in re.split(r"[-_.\s]+", (r["name"] or "").lower()) if p]
+        if parts and " " + " ".join(parts) + " " in text:
+            out.add(r["name"])
+    return out
+
+
 def hook_suggest():
     payload = json.loads(sys.stdin.read() or "{}")
     prompt = str(payload.get("prompt") or payload.get("user_prompt") or "").strip()
     cfg = config()
-    if len(prompt) < cfg["suggest"]["min_prompt"] or prompt.startswith(("/", "!", "<")):
-        return  # slash commands, shell escapes, harness-injected messages
+    if len(prompt) < cfg["suggest"]["min_prompt"] or prompt.startswith(("/", "!", "<", "[")):
+        return  # slash commands, shell escapes, harness-injected messages (HADAL's reports start with "[")
     c = db(timeout=2)  # the hook has 10 s; a tidy holding the lock must not eat them
     exclude = set(always_on(cfg))
     scope = str(project_root(Path(payload["cwd"]))) if payload.get("cwd") else None
     for r in c.execute("select skill from toggles where scope in ('global', ?)", (scope or "",)):
         exclude.add(r[0])
     rows = scoped_rows(c, payload.get("cwd") or None)  # another project's skills are not offered here
+    exclude |= named_skills(rows, prompt[:4000])  # discovery only: never re-name a skill the prompt names
     picks = confident(Index(rows).rank(prompt[:4000], 10), cfg, exclude, n_docs=len(rows))
     analysis = analyze_task(prompt[:4000], cfg)
+    firm = [d for d in analysis["domains"] if d.get("firm")]
     profile_line = ""
     selected = []
     if not analysis["abstain"] and analysis["confidence"] >= 0.55 and (
-            len(analysis["domains"]) >= 2 or analysis["complexity"] == "high" or analysis["scenarios"]):
+            len(firm) >= 2 or analysis["complexity"] == "high" or analysis["scenarios"]):
         res = compose(c, cfg, analysis, limit=min(4, int(cfg["orchestrate"].get("max_skills", 5))),
                       prompt=prompt[:4000], rerank=False, cwd=payload.get("cwd") or None)
         loads = [s for s in res["selected"] if s["name"] not in exclude]
-        if len(loads) >= 2:
-            labels = " + ".join(p["label"] for p in analysis["profiles"]) or "task-specific"
+        if len(loads) >= 2 and len(analysis["profiles"]) >= 2:
+            # `expert profile` means more than one discipline; one label is a plain suggestion, not a team
+            labels = " + ".join(p["label"] for p in analysis["profiles"])
             shown = loads[:3]
-            cmd = " and ".join(f"`skills-gate use {s['name']}`" for s in shown[:2])
-            more = f", then `{shown[2]['name']}`" if len(shown) > 2 else ""
-            profile_line = (f"skills-gate: expert profile {labels} for this task. Load now: {cmd}{more}. "
-                            f"Full plan: `skills-gate orchestrate \"{short(prompt, 60)}\"`.")
+            cmds = ", ".join(f"`skills-gate use {s['name']}`" for s in shown)
+            profile_line = (f"skills-gate: expert profile {labels} for this task. Banked skills that fit: "
+                            f"{cmds}. Full plan: `skills-gate orchestrate \"{short(prompt, 60)}\"`.")
             selected = [s["name"] for s in loads]
     if not picks and not profile_line:
         return

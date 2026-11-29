@@ -143,8 +143,10 @@ HADAL (`HADAL_SRC` points at the checkout).
 
 **Finds the right skill**
 - **Prompt-time suggestions.** `suggest` ranks the bank for a task; `suggest --hook` reads Claude
-  Code's hook payload and never blocks or fails a prompt. `hook --write` and `hook --remove` edit
-  `~/.claude/settings.json` and keep a backup.
+  Code's hook payload and never blocks or fails a prompt. The hook stays quiet on the harness's own
+  messages (a leading `[`), never re-names a skill the prompt already names, and composes a profile
+  only from corroborated domain evidence: one `ui` or `browser` token does not become an expert
+  profile. `hook --write` and `hook --remove` edit `~/.claude/settings.json` and keep a backup.
 - **Measured, not guessed.** `bench cases.jsonl` scores the ranker on your own prompts: recall@1,
   recall@k, MRR, and how often a suggestion fires and is right. On 28 real prompts against a
   148-skill bank: recall@3 0.93, and 25 of 26 fired suggestions named a correct skill. That bench

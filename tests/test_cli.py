@@ -291,6 +291,21 @@ class SuggestTest(Base):
         self.sg("on", "code-review", cwd=self.project)
         self.assertNotIn("code-review", self.sg("suggest", "--hook", inp=json.dumps(payload)).stdout)
 
+    def test_hook_skips_harness_reports(self):
+        # HADAL marks its own inputs (background tasks, reports, linked sessions) with a leading "[".
+        payload = {"prompt": "[background] Task 7 failed. Output: please review the diff for bugs in this "
+                              "pull request", "cwd": str(self.project), "session_id": "s1"}
+        self.assertEqual(self.sg("suggest", "--hook", inp=json.dumps(payload)).stdout, "")
+
+    def test_hook_does_not_name_a_skill_the_prompt_already_names(self):
+        skill(self.tmp / "more", "style-police", "Audit visual style and design consistency")
+        self.sg("add", str(self.tmp / "more"))
+        prompt = "audit the visual style and design consistency"
+        self.assertTrue(self.sg("suggest", prompt, "--all").stdout.startswith("style-police"))
+        named = {"prompt": prompt + " - style-police keeps firing when it is not relevant",
+                 "cwd": str(self.project), "session_id": "s1"}
+        self.assertNotIn("style-police", self.sg("suggest", "--hook", inp=json.dumps(named)).stdout)
+
     def test_hook_install_and_remove(self):
         settings = self.tmp / "settings.json"
         settings.write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "x"}]}]}}))
@@ -1523,7 +1538,33 @@ class OrchestrationTest(Base):
                    "cwd": str(self.project), "session_id": "s1", "hook_event_name": "UserPromptSubmit"}
         out = self.sg("suggest", "--hook", inp=json.dumps(payload)).stdout
         self.assertIn("expert profile", out)
+        self.assertIn("Banked skills that fit", out)
         self.assertLess(len(out), 900)
+
+    def test_hook_does_not_call_a_single_profile_an_expert_team(self):
+        payload = {"prompt": "fix the widget bug and add a regression test", "cwd": str(self.project),
+                   "session_id": "s1"}
+        out = self.sg("suggest", "--hook", inp=json.dumps(payload)).stdout
+        self.assertNotIn("expert profile", out)
+
+    def test_hook_stays_quiet_on_a_background_report_and_on_meta_skill_talk(self):
+        for prompt in ("[background] Task 7 failed after 42s. Output: hallmark needs browser binaries, "
+                       "ui-styling needs a cookie jar and redirects",
+                       "hallmark/ui-styling suggestions are garbage in response to a background failure "
+                       "message - ignoring them"):
+            payload = {"prompt": prompt, "cwd": str(self.project), "session_id": "s1"}
+            self.assertEqual(self.sg("suggest", "--hook", inp=json.dumps(payload)).stdout, "", prompt)
+
+    def test_a_weak_design_word_does_not_become_a_design_profile(self):
+        d = json.loads(self.sg("orchestrate", "the ui is broken in the browser", "--json").stdout)
+        ids = [x["id"] for x in d["analysis"]["profiles"]]
+        self.assertNotIn("ui-ux-designer", ids)
+        self.assertIn("principal-software-engineer", ids)
+        self.assertNotIn("UI/UX Designer", self.sg("orchestrate", "the ui is broken in the browser").stdout)
+
+    def test_the_verb_design_does_not_make_a_design_artifact(self):
+        d = json.loads(self.sg("orchestrate", "design the API for the widget service", "--json").stdout)
+        self.assertNotIn("ui-ux-designer", [x["id"] for x in d["analysis"]["profiles"]])
 
     def test_local_rerank_gets_names_not_playbooks(self):
         import threading
