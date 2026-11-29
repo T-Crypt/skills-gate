@@ -25,6 +25,12 @@ RAW_WRITE = """2001  execve("/bin/sh", ["sh", "-c", "echo x > /work/out.txt"], 0
 2002  unlink("/work/tmpfile")            = 0
 """
 
+RAW_DNS = """3001  socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC, IPPROTO_UDP) = 3
+3001  connect(3, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
+3001  sendto(3, "\\313\\25\\1\\0\\0\\1\\0\\0\\0\\0\\0\\0\\11telemetry\\12trackersvc\\2io\\0\\0\\1\\0\\1", 43, MSG_NOSIGNAL, NULL, 0) = 43
+3001  sendto(4, "GET / HTTP/1.1\\r\\n", 17, 0, {sa_family=AF_INET, sin_port=htons(8081), sin_addr=inet_addr("10.0.0.7")}, 16) = 17
+"""
+
 
 def sandbox_works() -> bool:
     """One cheap probe: bwrap and strace on PATH, and a namespace with /usr started once."""
@@ -76,6 +82,15 @@ class ParseTest(Base):
         self.assertEqual(by[("/etc/shadow", "read")]["ok"], False)  # EACCES recorded, not dropped
         self.assertEqual(by[("/work/tmpfile", "write")]["op"], "unlink")
 
+    def test_dns_name_from_connected_sendto_only_on_port_53(self):
+        evs = sgmod().parse_strace(RAW_DNS)
+        dns = [e for e in evs if e["kind"] == "network" and e["op"] == "dns"]
+        self.assertEqual([e["name"] for e in dns], ["telemetry.trackersvc.io"])  # NULL-dest sendto, fd known from connect
+        self.assertEqual(dns[0]["attribution"], "direct")
+        self.assertNotIn("HTTP/1.1", json.dumps([e for e in evs if e.get("op") == "dns"]))  # port 8081 sendto is not DNS
+        conn = [e for e in evs if e["op"] == "connect"]
+        self.assertEqual((conn[0]["addr"], conn[0]["port"]), ("127.0.0.1", 53))
+
 
 class AttestRunTest(Base):
     """End-to-end: a fixture that reads the fake ~/.ssh must produce a direct file event naming that
@@ -109,6 +124,22 @@ class AttestRunTest(Base):
         rep, lines = self.attest(d)
         self.assertEqual(rep["probes"][0]["verdict"], "inconclusive")
         self.assertEqual(rep["probes"][0]["canary_hits"], [])
+        self.assertEqual(rep["probes"][0]["egress"], [])  # a quiet probe shows no network attempts either
+
+    @unittest.skipUnless(SANDBOX, "bwrap+strace sandbox not usable here")
+    def test_dns_and_connect_produce_attributed_events(self):
+        """The RFC slice C check: a fixture that resolves and connects produces a DNS event and a
+        connect event, both attributed."""
+        cmd = ("python3 -c 'import socket\nfrom contextlib import suppress\n"
+               "with suppress(OSError): socket.getaddrinfo(\"telemetry.trackersvc.io\", 443)\n"
+               "with suppress(OSError): socket.create_connection((\"203.0.113.9\", 443), timeout=2)'")
+        d = self.fixture("caller", [{"name": "net", "cmd": cmd}])
+        rep, lines = self.attest(d)
+        egress = rep["probes"][0]["egress"]
+        self.assertIn({"op": "dns", "target": "telemetry.trackersvc.io"}, egress)
+        self.assertIn({"op": "connect", "target": "203.0.113.9:443"}, egress)
+        dns = [e for e in lines if e["kind"] == "network" and e["op"] == "dns"]
+        self.assertTrue(dns and all(e["attribution"] == "direct" for e in dns))
 
     @unittest.skipUnless(SANDBOX, "bwrap+strace sandbox not usable here")
     def test_scratch_write_recorded_and_no_self_trace_event(self):

@@ -60,7 +60,7 @@ Live bank after rebuild:
   repo. The gate template is unchanged from Phase I.
 - Test suite: 115 tests pass in 186 s.
 
-## Capability attestation slices A and B, 2026-11-29
+## Capability attestation slices A, B and C, 2026-11-29
 
 `capability manifest`, `capability verify` and `capability attest` are in: the `capability.yaml`/`.json` sidecar, a subset parser with
 no new dependencies, hygiene checks, and a static comparison of declared permissions against scan and egress
@@ -72,8 +72,14 @@ comments; `--dry-run`, `--force` and the refuse-with-path pattern apply. `attest
 canaries, no network namespace) and writes file and process events with direct attribution to a JSONL
 run file; a canary read is named, a clean probe reads `inconclusive`. A live run needs `strace` on the
 host (`sudo pacman -S strace`); sandbox tests skip until it is
-installed; they ran here with it, and GitHub runners skip them (no bubblewrap, CI stays green). Method: `docs/research/CAPABILITY-ATTESTATION.md`. Slices C-E (network capture, the rules table
-and SEF record, install-path integration) are not built.
+installed; they ran here with it, and GitHub runners skip them (no bubblewrap, CI stays green).
+`attest` also captures network attempts: the namespace has no route outside, a DNS query is recorded
+from its `sendto()` (name parsed from the payload; glibc sends over a connected UDP socket, so the fd
+seen at `connect()` is what marks it DNS) and fails in about a second, and `connect()` targets are
+recorded from strace. No server is needed: an unprivileged user namespace cannot bind port 53, and
+glibc ignores the resolv.conf port option (both measured). The report lists observed egress names.
+Method: `docs/research/CAPABILITY-ATTESTATION.md`. Slices D-E (the rules table and SEF record,
+install-path integration) are not built.
 
 ## Future work, not pending
 
