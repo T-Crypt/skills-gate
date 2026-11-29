@@ -5787,6 +5787,446 @@ def cmd_capability(a):
         say(f"[caps] {name}: user overrides cleared")
 
 
+# ------------------------------------------------------------------------------- capability attestation (slice A)
+# A capability.yaml or capability.json sidecar declares what a skill may touch. `capability verify` compares
+# that declaration against what the static tools can see. Static findings show what the code can do, not what
+# it did; runtime observation belongs to `attest` (slice B-E). Method: docs/research/CAPABILITY-ATTESTATION.md.
+
+MANIFEST_VERSION = "1.0"
+MANIFEST_FILES = ("capability.yaml", "capability.yml", "capability.json")
+MANIFEST_SECTIONS = ("filesystem", "network", "process", "credentials", "tools", "host", "data")
+MANIFEST_VARS = ("${project}", "${skill}", "${home}")
+MANIFEST_CLASS = ("public", "internal", "private", "secret")
+
+OBS_SPAWN_RX = re.compile(r"\bsubprocess\.(run|Popen|call|check_output|check_call)\b|\bos\.(system|popen)\b"
+                          r"|\bos\.exec[lv]e?\b|\bexecve\s*\(")
+OBS_ENV_RX = re.compile(r"os\.environ\s*(?:\.get\s*\(\s*|\[\s*)[\"']([A-Za-z_][A-Za-z0-9_]*)[\"']"
+                        r"|\bos\.getenv\s*\(\s*[\"']([A-Za-z_][A-Za-z0-9_]*)[\"']")
+OBS_WRITE_RX = re.compile(r"open\s*\([^)]*[\"'][wax][+abx]*[\"']\s*\)|\.write_text\s*\(|\.write_bytes\s*\(")
+
+
+def _yaml_unquote(s: str) -> str:
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'":
+        return s[1:-1]
+    return s
+
+
+def _yaml_scalar(s: str, ln: int):
+    if s.startswith("[") and s.endswith("]"):
+        inner = s[1:-1].strip()
+        return [_yaml_unquote(x.strip()) for x in inner.split(",")] if inner else []
+    if s.startswith("{") or s.startswith("<<"):
+        raise ValueError(f"line {ln}: inline maps and anchors are not in the capability.yaml subset")
+    if s in ("true", "True"):
+        return True
+    if s in ("false", "False"):
+        return False
+    if re.fullmatch(r"-?\d+", s):
+        return int(s)
+    return _yaml_unquote(s)
+
+
+def _yaml_strip_comment(s: str) -> str:
+    q = None
+    for i, ch in enumerate(s):
+        if q:
+            if ch == q:
+                q = None
+        elif ch in "\"'":
+            q = ch
+        elif ch == "#" and (i == 0 or s[i - 1] in " \t"):
+            return s[:i].rstrip()
+    return s.rstrip()
+
+
+def _yaml_block(toks, i, indent):
+    if i < len(toks) and toks[i][1].startswith("- "):
+        out, col = [], toks[i][0]
+        while i < len(toks) and toks[i][0] == col and toks[i][1].startswith("- "):
+            out.append(_yaml_scalar(toks[i][1][2:].strip(), toks[i][2]))
+            i += 1
+        return out, i
+    out = {}
+    while i < len(toks):
+        ind, content, ln = toks[i]
+        if ind < indent:
+            break
+        if ind > indent:
+            raise ValueError(f"line {ln}: unexpected indent")
+        if content.startswith("- "):
+            raise ValueError(f"line {ln}: list item where a key belongs")
+        key, sep, val = content.partition(":")
+        if not sep:
+            raise ValueError(f"line {ln}: expected 'key:' or 'key: value'")
+        key, val = _yaml_unquote(key.strip()), val.strip()
+        if val:
+            out[key] = _yaml_scalar(val, ln)
+            i += 1
+        elif i + 1 < len(toks) and (toks[i + 1][0] > ind or (toks[i + 1][0] == ind and toks[i + 1][1].startswith("- "))):
+            out[key], i = _yaml_block(toks, i + 1, max(toks[i + 1][0], ind + 1))
+        else:
+            out[key] = {}
+            i += 1
+    return out, i
+
+
+def mini_yaml(text: str) -> dict:
+    """The capability.yaml subset only: nested maps, block and flow lists of scalars, scalars, comments.
+    Not a general YAML parser: no tabs, anchors, inline maps, multi-doc, or block scalars."""
+    toks = []
+    for ln, raw in enumerate(text.replace("\ufeff", "").splitlines(), 1):
+        line = _yaml_strip_comment(raw)
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if "\t" in line[:indent + 1]:
+            raise ValueError(f"line {ln}: tabs are not indentation")
+        toks.append((indent, line.strip(), ln))
+    if not toks:
+        return {}
+    val, i = _yaml_block(toks, 0, toks[0][0])
+    if i != len(toks):
+        raise ValueError(f"line {toks[i][2]}: unexpected text")
+    if not isinstance(val, dict):
+        raise ValueError("top level must be a mapping")
+    return val
+
+
+def manifest_file(d: Path):
+    found = [n for n in MANIFEST_FILES if (d / n).is_file()]
+    if not found:
+        return None
+    if len(found) > 1:
+        die(f"{d}: more than one manifest ({', '.join(found)}); keep one")
+    return d / found[0]
+
+
+def load_manifest(p: Path) -> dict:
+    raw = p.read_text(encoding="utf-8", errors="replace")
+    if p.suffix == ".json":
+        try:
+            return json.loads(raw)
+        except ValueError as e:
+            die(f"{p}: not valid JSON: {e}")
+    try:
+        return mini_yaml(raw)
+    except ValueError as e:
+        die(f"{p}: {e}")
+
+
+def check_manifest(m: dict) -> list:
+    """Manifest hygiene. Every problem names the field and what a valid one looks like."""
+    problems = []
+
+    def bad(sev, rule, detail):
+        problems.append({"sev": sev, "rule": rule, "detail": detail})
+
+    if str(m.get("manifest_version", "")) != MANIFEST_VERSION:
+        bad("high", "manifest-version", f'manifest_version must be "{MANIFEST_VERSION}", got {m.get("manifest_version")!r}')
+    decl = m.get("declares")
+    if not isinstance(decl, dict) or not decl:
+        bad("high", "manifest-declares", "no declares block: list what the skill may touch")
+        return problems
+    for section in MANIFEST_SECTIONS:
+        if section not in decl:
+            bad("medium", "missing-section", f"declares.{section} is missing")
+    for section in decl:
+        if section not in MANIFEST_SECTIONS:
+            bad("low", "unknown-section", f"declares.{section} is not in manifest_version {MANIFEST_VERSION}")
+    fs = decl.get("filesystem") or {}
+    for key in ("read", "write"):
+        v = fs.get(key)
+        if v is None:
+            bad("medium", "missing-section", f"declares.filesystem.{key} is missing")
+        elif not isinstance(v, list):
+            bad("high", "manifest-type", f"filesystem.{key} must be a list of paths")
+        else:
+            for item in v:
+                item = str(item)
+                if item.startswith(("/", "~")):
+                    bad("high", "absolute-path", f"filesystem.{key} declares absolute path {item!r}; use one of {', '.join(MANIFEST_VARS)}")
+                elif "${" in item and not item.startswith(MANIFEST_VARS):
+                    bad("high", "unknown-var", f"filesystem.{key} entry {item!r} uses a variable that is not defined")
+                elif item.startswith("${home}"):
+                    bad("medium", "home-declared", f"filesystem.{key} entry {item!r} reaches into ${'{'}home{'}'}; "
+                        "a record shows this as a warning and a reviewer must accept it")
+    net = decl.get("network") or {}
+    if "egress" in net and not isinstance(net["egress"], bool):
+        bad("high", "manifest-type", "network.egress must be true or false")
+    hosts = net.get("hosts")
+    if hosts is None:
+        bad("medium", "missing-section", "declares.network.hosts is missing")
+    elif not isinstance(hosts, list):
+        bad("high", "manifest-type", "network.hosts must be a list of hostnames")
+    else:
+        for h in hosts:
+            if not re.fullmatch(r"\*?\.?[A-Za-z0-9._-]+", str(h)):
+                bad("medium", "host-format", f"network.hosts entry {h!r} must be a bare hostname, optionally starting with *.")
+    proc = decl.get("process") or {}
+    if "spawn" in proc and not isinstance(proc["spawn"], bool):
+        bad("high", "manifest-type", "process.spawn must be true or false")
+    creds = decl.get("credentials") or {}
+    env = creds.get("env")
+    if env is None:
+        bad("medium", "missing-section", "declares.credentials.env is missing")
+    elif not isinstance(env, list):
+        bad("high", "manifest-type", "credentials.env must be a list of environment variable names")
+    else:
+        for e_ in env:
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(e_)):
+                bad("medium", "env-format", f"credentials.env entry {e_!r} is not a variable name")
+    if not isinstance(creds.get("read", []), list):
+        bad("high", "manifest-type", "credentials.read must be a list")
+    host_ = decl.get("host") or {}
+    if "persist" in host_ and not isinstance(host_["persist"], bool):
+        bad("high", "manifest-type", "host.persist must be true or false")
+    cls = (decl.get("data") or {}).get("classification")
+    if cls is None:
+        bad("medium", "missing-section", "declares.data.classification is missing")
+    elif cls not in MANIFEST_CLASS:
+        bad("medium", "classification", f"data.classification must be one of {', '.join(MANIFEST_CLASS)}")
+    unknown = m.get("unknown")
+    if not unknown:
+        bad("low", "overclaim", "unknown is empty: a manifest that claims no gaps is an overclaim, not a complete one")
+    return problems
+
+
+def static_observed(d: Path) -> dict:
+    """What the static tools can see the skill able to do: egress hosts, scan findings, spawns, literal
+    environment names read, and writes in scripts. This is capability evidence, not a record of action."""
+    scan = scan_tree(d)
+    eg = egress(d)
+    spawn, env, writes = [], {}, []
+    for f, rel in files_of(d):
+        try:
+            data = f.read_bytes()
+        except OSError:
+            continue
+        if b"\x00" in data[:4096] or len(data) > 2_000_000:
+            continue
+        text = data.decode("utf-8", errors="replace")
+        if not (f.suffix.lower() in SCRIPT_EXT or text.startswith("#!")):
+            continue
+        for i, line in enumerate(text.splitlines(), 1):
+            where = f"{rel}:{i}"
+            if OBS_SPAWN_RX.search(line) and len(spawn) < 10:
+                spawn.append(where)
+            for mm in OBS_ENV_RX.finditer(line):
+                name = next(g for g in mm.groups() if g)
+                env.setdefault(name, where)
+            if OBS_WRITE_RX.search(line) and len(writes) < 10:
+                writes.append(where)
+    return {"scan": scan, "egress": eg, "spawn": spawn, "env": env, "writes": writes}
+
+
+def attest_compare(name: str, d: Path, manifest: dict) -> dict:
+    """Declared against observed, with the conformance table from the attestation RFC. A violation needs an
+    observed static signal outside the declaration; a clean comparison is conformant, never safe."""
+    obs = static_observed(d)
+    problems = check_manifest(manifest)
+    violations = []
+
+    def viol(rule_id, rule, sev, declared, observed, where):
+        violations.append({"rule_id": rule_id, "rule": rule, "severity": sev, "declared": declared,
+                           "observed": observed, "where": sorted(where)[:4]})
+
+    decl = manifest.get("declares") or {}
+    net = decl.get("network") or {}
+    hosts_obs = sorted(obs["egress"]["hosts"])
+    declared_hosts = {str(h) for h in (net.get("hosts") or [])}
+    undeclared = [h for h in hosts_obs if not host_ok(h, declared_hosts)]
+    egress_where = [w for h in hosts_obs for w in obs["egress"]["hosts"][h][:2]] + obs["egress"]["unknown"][:2]
+    egress_claim = net.get("egress")
+    if egress_claim is False and (hosts_obs or obs["egress"]["unknown"]):
+        seen = ", ".join(hosts_obs) if hosts_obs else "no literal host"
+        viol("SG-ST-001", "undeclared-egress", "high", "network.egress: false",
+             f"hosts: {seen}" + (f"; network code without a host at {', '.join(obs['egress']['unknown'][:2])}"
+                                 if obs["egress"]["unknown"] else ""), egress_where)
+    elif egress_claim is True and undeclared:
+        viol("SG-ST-002", "egress-host-outside", "high", f"hosts: {', '.join(sorted(declared_hosts)) or '[]'}",
+             f"undeclared hosts: {', '.join(undeclared)}",
+             [w for h in undeclared for w in obs["egress"]["hosts"][h][:2]])
+    if egress_claim is True and not declared_hosts and (hosts_obs or obs["egress"]["unknown"]):
+        viol("SG-ST-003", "egress-unbounded", "medium", "network.egress: true, hosts: []",
+             "any host is permitted by this declaration; name the hosts", egress_where)
+    creds = decl.get("credentials") or {}
+    cred_hits = [f for f in obs["scan"] if f["rule"] == "credential-read"]
+    if cred_hits and not (creds.get("read") or []):
+        viol("SG-ST-005", "undeclared-credential-read", "high", "credentials.read: []",
+             f"credential paths in {len(cred_hits)} place(s)", [f'{f["file"]}:{f["line"]}' for f in cred_hits])
+    env_declared = {str(e_) for e_ in (creds.get("env") or [])}
+    env_extra = sorted(k for k in obs["env"] if k not in env_declared)
+    if env_extra:
+        viol("SG-ST-006", "undeclared-env-read", "medium", f"credentials.env: {sorted(env_declared) or '[]'}",
+             f"reads: {', '.join(env_extra)}", sorted(obs["env"][k] for k in env_extra))
+    proc = decl.get("process") or {}
+    if proc.get("spawn") is False and obs["spawn"]:
+        viol("SG-ST-004", "undeclared-spawn", "medium", "process.spawn: false",
+             f"process spawn calls in {len(obs['spawn'])} place(s)", obs["spawn"])
+    host_ = decl.get("host") or {}
+    persist_hits = [f for f in obs["scan"] if f["rule"] == "persistence"]
+    if host_.get("persist") is False and persist_hits:
+        viol("SG-ST-007", "undeclared-persistence", "high", "host.persist: false",
+             f"persistence patterns in {len(persist_hits)} place(s)", [f'{f["file"]}:{f["line"]}' for f in persist_hits])
+    fs = decl.get("filesystem") or {}
+    if isinstance(fs.get("write"), list) and not fs["write"] and obs["writes"]:
+        viol("SG-ST-009", "undeclared-write", "medium", "filesystem.write: []",
+             f"file write calls in {len(obs['writes'])} place(s); static analysis cannot resolve the target paths",
+             obs["writes"])
+    for p_ in problems:
+        if p_["sev"] in ("high", "medium"):
+            viol("SG-MF-001", p_["rule"], p_["sev"], "manifest", p_["detail"], [])
+    verdict = "non_conformant" if violations else "conformant"
+    return {
+        "name": name,
+        "subject_sha256": tree_hash(d),
+        "verdict": verdict,
+        "violations": violations,
+        "notes": [p_ for p_ in problems if p_["sev"] not in ("high", "medium")],
+        "coverage": {
+            "checked": ["network hosts", "network code without a host", "credential paths", "persistence patterns",
+                        "process spawn calls", "literal environment reads", "file write calls", "manifest hygiene"],
+            "not_checked": ["target paths of writes", "shell environment reads", "tools.mcp and tool calls",
+                            "branches the scan cannot see", "runtime behavior"],
+        },
+        "limitations": [
+            "Static comparison only: it shows what the code can do on these files, not what it did when run.",
+            "A clean verdict is conformance with the declaration on these inputs; it is not proof of safety.",
+            "The manifest is self-declared; verify checks compliance with it, not its honesty.",
+            "Runtime events belong to capability attest (not built in this slice).",
+        ],
+        "reproduction": f"skills-gate capability verify {name} --json",
+    }
+
+
+def _attest_skill(c, arg: str):
+    p = Path(arg).expanduser()
+    if p.exists():
+        if (p / "SKILL.md").is_file():
+            d = p
+        else:
+            dirs = find_skill_dirs(p)
+            if len(dirs) != 1:
+                die(f"{p}: found {len(dirs)} skills under it; point at one skill folder" if dirs
+                    else f"{p}: no SKILL.md here; point at one skill folder")
+            d = dirs[0]
+        return frontmatter(d / "SKILL.md").get("name") or d.name, d
+    r = get(c, arg)
+    return r["name"], bank_path(r["name"])
+
+
+def manifest_template(name: str, d: Path) -> str:
+    """A starter manifest. It declares nothing beyond the safe minimum: every permission is denied or empty,
+    and what the static scan saw goes in as comments for a human to declare honestly."""
+    eg = egress(d)
+    fm = frontmatter(d / "SKILL.md")
+    lines = [
+        f"# capability.yaml - declared permissions for {name}.",
+        f"# skills-gate capability verify {name} checks these claims against the files. Edit every line that is wrong.",
+        f'manifest_version: "{MANIFEST_VERSION}"',
+        f"name: {name}",
+        f'version: "{fm.get("version") or "0.0.0"}"',
+        "declares:",
+        "  filesystem:",
+        '    read: ["${project}", "${skill}"]',
+        "    write: []          # add every path this skill writes, or keep [] and write nothing",
+        "  network:",
+        "    egress: false      # set true and fill hosts only if the skill must call out",
+    ]
+    if eg["hosts"] or eg["unknown"]:
+        seen = ", ".join(sorted(eg["hosts"])) or "network code without a literal host"
+        lines.append(f"    hosts: []            # static scan found: {short(seen, 120)} - declare them or remove the code")
+    else:
+        lines.append("    hosts: []")
+    lines += [
+        "  process:",
+        "    spawn: false",
+        "    allow: []",
+        "  credentials:",
+        "    read: []",
+        '    env: ["PATH", "HOME"]',
+        "  tools:",
+        "    mcp: []",
+        "    builtin: []",
+        "  host:",
+        "    persist: false",
+        "  data:",
+        '    classification: "public"   # public | internal | private | secret',
+        "unknown:",
+        '  - "behavior on inputs the probes do not exercise"',
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def cmd_capability_manifest(a):
+    c = db()
+    name, d = _attest_skill(c, a.skill)
+    p = manifest_file(d)
+    if p and a.write and not a.force:
+        die(f"manifest already exists: {p}; overwrite it with --force, or move it aside first")
+    if p:
+        m = load_manifest(p)
+        problems = check_manifest(m)
+        if a.json:
+            say(json.dumps({"name": name, "manifest": str(p), "manifest_version": m.get("manifest_version"),
+                            "declares": m.get("declares", {}), "unknown": m.get("unknown", []),
+                            "problems": problems}, indent=1))
+        else:
+            say(f"[manifest] {name}: {p}")
+            for pr in problems:
+                say(f"  {pr['sev']:<7} {pr['rule']}: {pr['detail']}")
+            if not problems:
+                say("  the manifest is well formed; check the claims against the files with: "
+                    f"skills-gate capability verify {name}")
+        return
+    if not a.write:
+        say(f"[manifest] {name}: none. create one with: skills-gate capability manifest {name} --write")
+        return
+    text = manifest_template(name, d)
+    out = d / "capability.yaml"
+    if a.dry_run:
+        if a.json:
+            say(json.dumps({"name": name, "path": str(out), "created": False, "dry_run": True, "content": text}, indent=1))
+        else:
+            say(text)
+            say(f"[manifest] {name}: dry run, nothing written ({out})")
+        return
+    out.write_text(text, encoding="utf-8")
+    if a.json:
+        say(json.dumps({"name": name, "path": str(out), "created": True, "dry_run": False}, indent=1))
+    else:
+        say(f"[manifest] {name}: wrote {out}")
+        say(f"         edit it to match what the skill really does, then: skills-gate capability verify {name}")
+
+
+def cmd_capability_verify(a):
+    c = db()
+    name, d = _attest_skill(c, a.skill)
+    p = manifest_file(d)
+    if not p:
+        die(f"no manifest for {name} at {d}: write one with `skills-gate capability manifest {name} --write`, "
+            "edit it, then verify", 2)
+    report = attest_compare(name, d, load_manifest(p))
+    report["manifest"] = str(p)
+    if a.json:
+        say(json.dumps(report, indent=1))
+    else:
+        say(f"[verify] {name}: {report['verdict']}  (manifest {p.name}, subject {report['subject_sha256']})")
+        for v in report["violations"]:
+            say(f"  {v['severity']:<7} {v['rule_id']} {v['rule']}: declared [{short(v['declared'], 70)}] "
+                f"observed [{short(v['observed'], 90)}]")
+            for w in v["where"][:3]:
+                say(f"           {w}")
+        for n_ in report["notes"]:
+            say(f"  note    {n_['rule']}: {n_['detail']}")
+        say(f"  not checked: {', '.join(report['coverage']['not_checked'])}")
+        for line in report["limitations"][:2]:
+            say(f"  limit   {line}")
+    if report["violations"]:
+        raise SystemExit(1)
+
+
 def cmd_tools(a):
     """The tool registry: what a task can use, whether it is here, and how to get it if it is not. Nothing is
     installed here; the user approves an install, then `tools check` verifies it."""
@@ -10477,7 +10917,8 @@ def main(argv=None):
     p.add_argument("--json", action="store_true")
     p.set_defaults(f=cmd_profile)
     p = sp.add_parser("capability", aliases=["capabilities"],
-                      help="capability metadata: list | show SKILL | set SKILL CAPS... | clear SKILL | rebuild")
+                      help="capability metadata: list | show SKILL | set SKILL CAPS... | clear SKILL | rebuild | "
+                           "manifest SKILL [--write] | verify SKILL")
     csub = p.add_subparsers(dest="action", required=True)
     cp = csub.add_parser("list", help="capabilities in the bank, by domain")
     cp.add_argument("--json", action="store_true")
@@ -10498,6 +10939,17 @@ def main(argv=None):
     cp = csub.add_parser("rebuild", help="recompute inferred capabilities")
     cp.add_argument("--json", action="store_true")
     cp.set_defaults(f=cmd_capability)
+    cp = csub.add_parser("manifest", help="check a skill's capability.yaml sidecar, or write a starter one")
+    cp.add_argument("skill")
+    cp.add_argument("--write", action="store_true", help="write a starter manifest (deny-everything; static findings go in as comments)")
+    cp.add_argument("--dry-run", action="store_true", help="with --write: print the manifest, write nothing")
+    cp.add_argument("--force", action="store_true", help="with --write: replace an existing manifest")
+    cp.add_argument("--json", action="store_true")
+    cp.set_defaults(f=cmd_capability_manifest)
+    cp = csub.add_parser("verify", help="static conformance: what the manifest declares against what the files show")
+    cp.add_argument("skill")
+    cp.add_argument("--json", action="store_true")
+    cp.set_defaults(f=cmd_capability_verify)
     p = sp.add_parser("tools", help="tool registry: list | show NAME | check [NAME...] | plan TASK | register NAME")
     p.add_argument("action", nargs="?", choices=["list", "show", "check", "plan", "register", "unregister"],
                    default="list")
