@@ -350,6 +350,28 @@ Phase 4: sync and migration polish.
 Phase 5: optional web view.
 - A read-only web UI over the same CLI/MCP, only if needed. Not required for the core.
 
+## Phase II delivered (2026-11-29)
+
+The technical expertise layer is in place:
+
+- A capability taxonomy for cybersecurity, software and systems engineering, low-level work, electronics,
+  embedded systems, hardware reverse engineering, mobile hardware, computer use, infrastructure and
+  technical research. It is metadata, not always-loaded prose.
+- Specialist expert profiles and multidisciplinary composition. A profile names a sequence, required and
+  optional skills, the proof its discipline needs, and the tools that can do the work.
+- A tool registry separate from skills: 106 tools, checked by PATH only, recommended by capability, never
+  installed automatically. Missing tools come with an install hint and a verification step.
+- A technical knowledge layer with provenance, confidence, evidence and a review gate before promotion to
+  a skill draft.
+- Curated upstream references for security, electronics and embedded work, with licence and checked date.
+- A computer-use contract: interface selection, observed evidence and a verify command. The runtime still
+  has no GUI driver by design; the agent uses its own tools and must pass the evidence gate.
+- A technical benchmark and a Phase I comparison. The fixture bank is Phase II-shaped, so it measures the
+  coverage gap, not general accuracy.
+
+Still outside the core: a model rerank by default, a web view, hardware-in-the-loop rigs and the import of
+curated skill collections (which needs the user's yes and the normal install vetting).
+
 ---
 
 ## Non-goals

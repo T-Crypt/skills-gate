@@ -1797,3 +1797,193 @@ class RecoveryTest(Base):
         self.assertIn("bank", res[3]["result"]["content"][0]["text"])
         self.assertIn("budget", res[4]["result"]["content"][0]["text"])
         self.assertIn("Do the thing.", res[5]["result"]["content"][0]["text"])
+
+
+PHASE2_SKILLS = {
+    "binary-triage": ("Triage a suspicious Windows executable with static and dynamic analysis.",
+                      "malware-analysis static-analysis dynamic-analysis reverse-engineering windows-internals"),
+    "appsec-reviewer": ("Review a web API against OWASP, authorization and secure SDLC requirements.",
+                        "application-security secure-sdlc security-review api-security access-control"),
+    "detection-writer": ("Write and test Sigma and YARA detection rules against real telemetry.",
+                         "detection-engineering yara-sigma yara-rules log-analysis"),
+    "firmware-re": ("Extract and reverse engineer embedded firmware and reconstruct its protocol.",
+                    "firmware-analysis firmware-extraction reverse-engineering protocol-reconstruction"),
+    "pcb-reviewer": ("Review PCB layout, schematic and fabrication output for manufacturing problems.",
+                     "pcb-design pcb-layout schematic-design drc signal-integrity gerber"),
+    "board-repair": ("Diagnose a dead board, measure power rails and repair the fault.",
+                     "board-repair power-rail-diagnostics electrical-measurement microsoldering"),
+    "i2c-debug": ("Debug I2C and SPI buses with a logic analyzer and an oscilloscope.",
+                  "i2c spi logic-analyzer embedded-debugging peripheral-drivers"),
+    "gui-operator": ("Operate a desktop application and verify each state change from the screen.",
+                     "gui-automation state-verification visual-inspection window-management"),
+    "kernel-dev": ("Write and debug kernel drivers and system call paths in C.",
+                   "kernel-development syscalls c-programming debugging memory-management"),
+    "fpga-dev": ("Design FPGA RTL, simulate the testbench and close timing.",
+                 "fpga digital-hardware verilog timing-analysis hardware-verification"),
+    "mobile-re": ("Research the Android boot chain and extract firmware from an authorized device.",
+                  "android-platform mobile-hardware secure-boot firmware-extraction"),
+    "perf-hunter": ("Find a performance bottleneck with a profile and prove the change with a baseline.",
+                    "performance-engineering profiling benchmarking"),
+}
+
+
+def phase2_bank(root: Path):
+    for name, (desc, caps) in PHASE2_SKILLS.items():
+        skill_meta(root, name, desc, "## Procedure\n\nDo the work and keep the evidence.\n",
+                   f"capabilities: {', '.join(caps.split())}\n")
+
+
+class Phase2Test(Base):
+    def bank(self):
+        root = self.tmp / "phase2-bank"
+        phase2_bank(root)
+        self.sg("add", str(root))
+        self.sg("reindex")
+
+    def test_taxonomy_and_tool_registry_integrity(self):
+        import ast
+        import runpy
+        g = runpy.run_path(str(CLI), run_name="sg-taxonomy")
+        caps, domains = g["CAPABILITIES"], g["DOMAINS"]
+        self.assertGreaterEqual(len(caps), 300)
+        for did in ("electronics", "embedded", "hardware", "computer-use", "systems", "low-level"):
+            self.assertIn(did, domains)
+        for sid, spec in g["SCENARIOS"].items():
+            for cap in spec["caps"]:
+                self.assertIn(cap, caps, f"{sid} names unknown capability {cap}")
+            for pid in spec.get("profiles", []):
+                self.assertIn(pid, g["PROFILE_TEMPLATES"], f"{sid} names unknown profile {pid}")
+        for pid, spec in g["PROFILE_TEMPLATES"].items():
+            for cap in spec["caps"]:
+                self.assertIn(cap, caps, f"{pid} names unknown capability {cap}")
+            for did in spec["domains"]:
+                self.assertIn(did, domains, f"{pid} names unknown domain {did}")
+        for tid, spec in g["TOOLS"].items():
+            for cap in spec[2].split():
+                self.assertIn(cap, caps, f"tool {tid} names unknown capability {cap}")
+        self.assertGreaterEqual(len(g["TOOLS"]), 100)
+        for did in g["VERIFY_PROFILES"]:
+            self.assertIn(did, domains)
+        tree = ast.parse(CLI.read_text())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Dict) and len(node.keys) > 100 and all(
+                    isinstance(k, ast.Constant) and isinstance(k.value, str) for k in node.keys):
+                names = [k.value for k in node.keys]
+                self.assertEqual(len(names), len(set(names)), f"duplicate keys at line {node.lineno}")
+
+    def test_tools_check_plan_register_and_unregister(self):
+        bindir = self.tmp / "fake-bin"
+        bindir.mkdir()
+        probe = bindir / "probe-tool"
+        probe.write_text("#!/bin/sh\nexit 0\n")
+        probe.chmod(0o755)
+        env = {**self.env, "PATH": f"{bindir}:{os.environ.get('PATH', '')}"}
+        plan = json.loads(self.sg("tools", "plan", "review this PCB layout", "--json").stdout)
+        names = [t["name"] for t in plan["tools"]]
+        self.assertIn("kicad", names)
+        self.assertTrue(all("available" in t and "install" in t for t in plan["tools"]))
+        self.sg("tools", "register", "probe", "--command", "probe-tool", "--caps", "reverse-engineering",
+                "--purpose", "probe the registry")
+        checked = json.loads(self.sg("tools", "check", "probe", "--json", env=env).stdout)[0]
+        self.assertTrue(checked["available"])
+        listed = json.loads(self.sg("tools", "list", "--available", "--json", env=env).stdout)
+        self.assertIn("probe", [t["name"] for t in listed])
+        self.sg("tools", "unregister", "probe")
+        self.assertNotIn("probe", [t["name"] for t in json.loads(
+            self.sg("tools", "list", "--json").stdout)])
+
+    def test_orchestrate_shows_sequence_proof_tools_and_required(self):
+        self.bank()
+        d = json.loads(self.sg("orchestrate", "Reverse engineer this embedded network device firmware and "
+                                                    "reproduce its protocol", "--json").stdout)
+        self.assertTrue(d["ok"])
+        self.assertIn("firmware-re", [x["name"] for x in d["selected"]])
+        self.assertTrue(d["sequence"])
+        self.assertTrue(d["analysis"]["verification_profile"])
+        self.assertTrue(d["tools"])
+        self.assertIn("required", d["selected"][0])
+        self.assertLessEqual(d["profile_tokens"], 1400)
+        text = self.sg("orchestrate", "Reverse engineer this embedded network device firmware and "
+                                             "reproduce its protocol").stdout
+        for heading in ("## Execution sequence", "## Proof required", "## Tools", "## Verification"):
+            self.assertIn(heading, text)
+
+    def test_knowledge_lifecycle_and_secret_refusal(self):
+        d = json.loads(self.sg("know", "add", "i2c pull-up",
+                               "A 4.7k pull-up is needed on SDA and SCL at 3.3V",
+                               "--source", "https://example.com/i2c", "--source-date", "2026-01-01",
+                               "--tags", "i2c", "embedded", "--confidence", "high", "--json").stdout)
+        kid = d["id"]
+        self.assertEqual(d["status"], "draft")
+        self.assertIn("4.7k", self.sg("know", "search", "pull-up").stdout)
+        self.sg("know", "verify", str(kid), "--evidence", "Measured 3.3V idle on both lines")
+        draft = json.loads(self.sg("know", "promote", str(kid), "--name", "i2c-pullup", "--caps", "i2c",
+                                   "--json").stdout)
+        self.assertTrue(Path(draft["draft"], "SKILL.md").is_file())
+        self.assertIn("https://example.com/i2c", Path(draft["draft"], "SKILL.md").read_text())
+        self.assertFalse((self.sgh / "bank" / "i2c-pullup").exists())
+        bad = self.sg("know", "add", "bad", "password=hunter2secret", ok=False)
+        self.assertIn("secret", bad.stderr)
+
+    def test_computer_use_plan_and_evidence_verification(self):
+        plan = json.loads(self.sg("computer-use", "plan", "fill the export form in the desktop app",
+                                  "--json").stdout)
+        self.assertEqual(plan["recommended"], "accessibility API")
+        self.assertGreaterEqual(len(plan["execution"]), 8)
+        before, after = self.tmp / "before.png", self.tmp / "after.png"
+        state = self.tmp / "state.txt"
+        before.write_text("old screen")
+        after.write_text("new screen")
+        state.write_text("Export saved to reports.csv")
+        out = json.loads(self.sg("computer-use", "verify", "--before", str(before), "--after", str(after),
+                                 "--observation", str(state), "--expect", "saved", "--json").stdout)
+        self.assertTrue(out["ok"])
+        bad = self.sg("computer-use", "verify", "--before", str(before), "--after", str(after),
+                      "--observation", str(state), "--expect", "deleted", "--json", ok=False)
+        self.assertIn("does not contain", bad.stdout)
+        after.write_text("old screen")
+        same = self.sg("computer-use", "verify", "--before", str(before), "--after", str(after),
+                       "--observation", str(state), "--expect", "saved", "--json", ok=False)
+        self.assertIn("identical", same.stdout)
+
+    def test_curated_sources_adopt_and_reference_refusal(self):
+        rows = json.loads(self.sg("curated", "list", "--domain", "security", "--json").stdout)
+        self.assertIn("trailofbits-skills", [r["name"] for r in rows])
+        esp = json.loads(self.sg("curated", "show", "esp-idf", "--json").stdout)
+        self.assertEqual(esp["license"], "Apache-2.0")
+        adopted = json.loads(self.sg("curated", "adopt", "esp-idf", "--json").stdout)
+        self.assertIn("espressif/esp-idf", self.sg("know", "show", str(adopted["id"])).stdout)
+        ref = self.sg("curated", "install", "esp-idf", ok=False)
+        self.assertIn("reference only", ref.stderr)
+        need_yes = self.sg("curated", "install", "trailofbits-skills", ok=False)
+        self.assertIn("--yes", need_yes.stderr)
+
+    def test_technical_benchmark(self):
+        self.bank()
+        d = json.loads(self.sg("bench", "--technical", "--json").stdout)
+        self.assertGreaterEqual(d["scenario_accuracy"], 0.9)
+        self.assertGreaterEqual(d["capability_recall"], 0.9)
+        self.assertGreaterEqual(d["profile_accuracy"], 0.8)
+        self.assertGreaterEqual(d["verification_coverage"], 0.8)
+        self.assertGreaterEqual(d["tool_recall@5"], 0.8)
+        self.assertGreaterEqual(d["skill_recall@3"], 0.8)
+        self.assertEqual(d["abstain_accuracy"], 1.0)
+        self.assertLessEqual(d["avg_profile_tokens"], 1400)
+
+    def test_gate_stays_small_and_has_no_tool_or_capability_list(self):
+        gate = (self.sgh / "skill" / "skills-gate" / "SKILL.md").read_text()
+        self.assertNotIn("ghidra", gate.lower())
+        self.assertNotIn("kicad", gate.lower())
+        self.assertLess(len(gate), 20000)
+
+    def test_mcp_exposes_computer_use(self):
+        msgs = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
+                "name": "skills_computer_use", "arguments": {
+                    "action": "plan", "task": "fill the export form in the desktop app"}}}]
+        out = self.sg("mcp", inp="".join(json.dumps(m) + "\n" for m in msgs)).stdout
+        res = {r["id"]: r for r in map(json.loads, out.splitlines())}
+        self.assertIn("skills_computer_use", [t["name"] for t in res[2]["result"]["tools"]])
+        self.assertIn("interface_ladder", res[3]["result"]["content"][0]["text"])
