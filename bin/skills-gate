@@ -3156,11 +3156,22 @@ you can are was has have not any all some our its it is be to of in on at by as 
 please could would there here which who why how get got new now one way thing things let lets yes no ok""".split())
 
 
+# Words that must never be stemmed: proper nouns and product names whose plural-looking form is a
+# distinct token (e.g. "windows" the OS, not the plural of "window").
+_NO_STEM = {"windows", "powershell", "macos", "ios", "android", "linux", "ghidra", "volatility"}
+
 def stem(w: str) -> str:
+    if w in _NO_STEM:
+        return w
+    removed = ""
     for suf in ("ing", "ed", "es", "s"):
         if len(w) > len(suf) + 3 and w.endswith(suf):
             w = w[: -len(suf)]
+            removed = suf
             break
+    # collapse a doubled final consonant left by -ing/-ed (debugging -> debug, running -> run)
+    if removed in ("ing", "ed") and len(w) >= 2 and w[-1] == w[-2] and w[-1] not in "aeioulsz":
+        w = w[:-1]
     return w[:-1] if len(w) > 4 and w.endswith("e") else w  # write / writes / writing -> writ
 
 
@@ -5564,14 +5575,37 @@ def cmd_search(a):
     if not a.market:
         rows = scoped_rows(c, a.cwd) if a.cwd else skill_rows(c)
         hits = Index(rows).rank(a.query, a.limit)
-        if a.json:
-            say(json.dumps([{"name": r["name"], "lane": r["lane"], "score": s, "description": r["description"],
-                             "tokens": r["tokens"], "uses": r["uses"], "risk": r["risk"]} for s, r in hits], indent=1))
+        if hits:
+            if a.json:
+                say(json.dumps([{"name": r["name"], "lane": r["lane"], "score": sc, "description": r["description"],
+                                 "tokens": r["tokens"], "uses": r["uses"], "risk": r["risk"]} for sc, r in hits], indent=1))
+                return
+            for sc, r in hits:
+                say(f"{r['name']:<34} [{r['lane']}] {short(r['description'], 110)}")
             return
-        for s, r in hits:
-            say(f"{r['name']:<34} [{r['lane']}] {short(r['description'], 110)}")
-        if not hits:
-            say("no bank match; try `--market` to search online")
+        say("no bank match; searching the worldwide marketplace")
+        catalog_tables(c)
+        use_catalog = not a.live and c.execute("select 1 from market where validated_at is not null limit 1").fetchone()
+        results = catalog_search(c, a.query, a.limit, show_all=a.all) if use_catalog else []
+        if use_catalog and not results:
+            warn("no validated catalog match yet; asking the marketplaces live")
+            use_catalog = False
+        if not use_catalog:
+            results = market_search(c, cfg, a.query, a.limit, offline=a.offline)
+        c.commit()
+        if a.json:
+            say(json.dumps(results, indent=1))
+            return
+        for r in results:
+            pop = f"{r['popularity']}{'i' if r['kind'] == 'installs' else '*'}"
+            mark = "  (in bank)" if r["in_bank"] else ""
+            say(f"{r['install']:<58} {pop:>8} {r['via']:<9} {short(r['about'], 60)}{mark}")
+        if not results:
+            say("no market results")
+        else:
+            say(("\n(* = GitHub stars; from the validated catalog, --live asks the sources now)" if use_catalog else
+                 "\n(i = installs on skills.sh, * = GitHub stars)") +
+                "  install with: skills-gate add <install> --yes  (only on the user's yes)")
         return
     catalog_tables(c)
     use_catalog = not a.live and c.execute("select 1 from market where validated_at is not null limit 1").fetchone()
@@ -7053,18 +7087,41 @@ def cmd_suggest(a):
     picks = hits[: a.limit] if a.all else confident(hits, cfg, n_docs=len(hits_rows))[: a.limit]
     budget = int(cfg.get("context_budget", 2000))
     picks, skipped = clip_budget(picks, budget)
+    # When the bank has nothing confident, cast a wider net over the worldwide marketplace (catalog first,
+    # then live) so the agent sees skills it can install on demand. Nothing is downloaded here.
+    market = []
+    if not picks:
+        try:
+            # Prefer the live worldwide marketplace for accuracy; fall back to the local catalog if offline.
+            market = market_search(c, cfg, a.task, a.limit, offline=False)
+            if not market:
+                catalog_tables(c)
+                if c.execute("select 1 from market where validated_at is not null limit 1").fetchone():
+                    market = catalog_search(c, a.task, a.limit, show_all=False)
+        except Exception:
+            market = []
+        bank_names = {r["name"] for r in skill_rows(c)}
+        market = [m for m in market if not m.get("in_bank") and m.get("name") not in bank_names][: a.limit]
     if a.json:
         say(json.dumps({"suggestions": [{"name": r["name"], "lane": r["lane"], "score": s,
                                           "description": r["description"], "tokens": listing_tokens(r)}
                                          for s, r in picks],
-                        "skipped_for_budget": skipped, "budget": budget}, indent=1))
+                        "skipped_for_budget": skipped, "budget": budget,
+                        "market": [{"install": m["install"], "name": m["name"], "about": m.get("about", "")}
+                                   for m in market]}, indent=1))
         return
     for s, r in picks:
         say(f"{r['name']:<30} {s:>6}  [{r['lane']}] {short(r['description'], 100)}")
     if skipped:
         say(f"({skipped} more fit the task but would cross the {budget}-token context budget)")
     if not picks:
-        say("no confident match" + (f" (best: {hits[0][1]['name']} {hits[0][0]}; --all shows it)" if hits else ""))
+        say("no confident match (bank)" + (f" (best: {hits[0][1]['name']} {hits[0][0]}; --all shows it)" if hits else ""))
+    if market:
+        say("market (not installed; install on use):")
+        for m in market:
+            pop = f"{m['popularity']}{'i' if m['kind'] == 'installs' else '*'}"
+            say(f"  {m['install']:<52} {pop:>6}  {short(m.get('about', ''), 70)}")
+        say("  install with: skills-gate add <install> --yes  (only on the user's yes)")
 
 
 def named_skills(rows, prompt: str) -> set[str]:
@@ -7111,8 +7168,18 @@ def hook_suggest():
             profile_line = (f"skills-gate: expert profile {labels} for this task. Banked skills that fit: "
                             f"{cmds}. Full plan: `skills-gate orchestrate \"{short(prompt, 60)}\"`.")
             selected = [s["name"] for s in loads]
+    market = []
     if not picks and not profile_line:
-        return
+        try:
+            catalog_tables(c)
+            if c.execute("select 1 from market where validated_at is not null limit 1").fetchone():
+                market = catalog_search(c, prompt[:4000], 3, show_all=False)
+                bank_names = {r["name"] for r in skill_rows(c)}
+                market = [m for m in market if not m.get("in_bank") and m.get("name") not in bank_names][:3]
+        except Exception:
+            market = []
+        if not market:
+            return
     lines = []
     if profile_line:
         lines.append(profile_line)
@@ -7121,7 +7188,13 @@ def hook_suggest():
                      "`skills-gate use <name>` before you start; ignore them if they do not fit.")
         for s, r in picks:
             lines.append(f"- {r['name']} [{r['lane']}]: {short(r['description'], 150)}")
-    say("\n".join(lines))
+    if market and not lines:
+        lines.append("skills-gate: no banked skill fits; worldwide market candidates (install on use):")
+        for m in market:
+            lines.append(f"- {m['install']} [{m.get('via','market')}]: {short(m.get('about',''), 120)}")
+        lines.append("  install with: skills-gate add <install> --yes  (only on the user's yes)")
+    if lines:
+        say("\n".join(lines))
     event(c, None, "suggest", json.dumps({"skills": selected or [r["name"] for _, r in picks],
                                          "profile": [p["id"] for p in analysis["profiles"]],
                                          "confidence": analysis["confidence"],
@@ -7259,6 +7332,26 @@ def market_search(c, cfg, query: str, limit: int, offline: bool = False) -> list
         else:
             try:
                 items = fn(query, limit)
+                # A long task sentence rarely matches a skill title; if the full query only yields weak
+                # matches, also search each key term so specific skills (e.g. "dfir") surface.
+                terms_now = toks(query)
+                best = 0
+                for it in items:
+                    hay = (it.get("name","") + " " + it.get("install","") + " " + it.get("about","")).lower()
+                    best = max(best, sum(t in hay for t in terms_now))
+                if best < 2:
+                    seen_installs = set()
+                    for t in toks(query):
+                        if len(t) < 4:
+                            continue
+                        try:
+                            more = fn(t, limit)
+                        except (OSError, ValueError, subprocess.TimeoutExpired):
+                            more = []
+                        for it in more:
+                            if it.get("install") not in seen_installs:
+                                seen_installs.add(it.get("install"))
+                                items.append(it)
                 c.execute("insert or replace into market_cache values (?,?,?)", (key, now(), json.dumps(items)))
             except (OSError, ValueError, subprocess.TimeoutExpired) as e:
                 warn(f"market {src}: {e}")
@@ -7288,8 +7381,18 @@ def market_search(c, cfg, query: str, limit: int, offline: bool = False) -> list
     out = []
     for it in merged.values():
         it["in_bank"] = it["name"] in names
-        it["match"] = sum(t in (it["name"] + " " + it["install"]).lower() for t in terms)
+        hay = (it["name"] + " " + it["install"] + " " + it.get("about", "")).lower()
+        name_l = it["name"].lower()
+        name_parts = [stem(x) for x in re.split(r"[-_.\s/]+", name_l) if x]
+        # Reward an exact term hit in the skill name: a query for "dfir" should prefer a skill
+        # literally named "dfir" over a high-star generic skill that merely mentions forensics.
+        exact = sum(3 for t in terms if t in name_parts)
+        it["match"] = sum(t in hay for t in terms) + exact
         out.append(it)
+    out.sort(key=lambda x: (-x["match"], -x.get("exact", 0) if False else 0, -x["popularity"]))
+    # stable: match, then exact-name weight (embedded in match), then popularity
+    if any(x.get("match", 0) > 0 for x in out):
+        out = [x for x in out if x.get("match", 0) > 0]
     out.sort(key=lambda x: (-x["match"], -x["popularity"]))
     return out[:limit]
 
